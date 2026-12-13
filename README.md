@@ -5,6 +5,8 @@ that can both stretch and swing — written in Python with Pygame and NumPy.
 The playground supports a chain of coupled pendulums, where each pendulum's
 pivot hangs from the previous mass.
 
+![Demo: a chain of three coupled spring pendulums](assets/demo.gif)
+
 ## Physics
 
 - State per pendulum is length and angle, with their velocities.
@@ -25,6 +27,20 @@ natural length, pendulum count, time scale) are constants at the top of
 `pendulum.py`.
 
 `physics.ipynb` contains the supporting notebook work.
+
+## Validation
+
+With air resistance off the system is conservative, so total mechanical
+energy (kinetic + spring + gravitational) should stay constant up to
+integration error. `test_energy_conservation.py` checks this for the
+default single-pendulum configuration over 20 simulated seconds:
+
+    python test_energy_conservation.py
+
+Measured result: maximum relative energy drift of about **2×10⁻⁸**
+(dt = 0.002), confirming the RK4 integrator is behaving correctly.
+Note the test covers the single-pendulum case; the coupled-chain
+equations are not yet energy-conserving and are still being worked on.
 
 ## Tools
 

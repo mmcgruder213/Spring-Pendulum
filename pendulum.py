@@ -1,20 +1,21 @@
 # Example file showing a circle moving on screen
-import pygame
+try:
+    import pygame
+except ImportError:  # headless use (tests/GIF): physics needs no pygame
+    pygame = None
 import math
 import numpy as np
 import random
 import colorsys
 
-# pygame setup
-pygame.init()
-info = pygame.display.Info()
-WIDTH = info.current_w
-HEIGHT = info.current_h
-screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN |  pygame.DOUBLEBUF)
-pygame.display.set_caption("Spring Pendulum Simulation")
-clock = pygame.time.Clock()
-running = True
-font = pygame.font.Font(None, 36)
+# Window size defaults; main() replaces these with the display size.
+# Keeping pygame initialisation inside main() lets the physics be
+# imported headlessly (tests, GIF generation) without opening a window.
+WIDTH = 1280
+HEIGHT = 720
+screen = None
+clock = None
+font = None
 
 #Physics parameters
 GRAVITY = 8000
@@ -28,17 +29,25 @@ TIME_SCALE = 0.02
 PENDULUM_COUNT = 1
 TOP_PIVOT_DEPTH = HEIGHT/2
 
-#Surface for drawing pendulum path
-dot_surface = pygame.Surface((WIDTH, HEIGHT))
-dot_surface.fill("black")
+#Surface for drawing pendulum path (created in main())
+dot_surface = None
 show_dots = False
 prev_dot = (0, 0)
 
 #Color paraemters
-RED = pygame.Color(255, 0, 0)
-BLUE = pygame.Color(120, 120, 120)
-GREEN = pygame.Color(0,255,0)
-BACKGROUND_COLOR = pygame.Color(10, 5, 20)
+class _Color(tuple):
+    """Minimal stand-in for pygame.Color when pygame is unavailable."""
+    def __new__(cls, r, g, b):
+        return super().__new__(cls, (r, g, b))
+
+    def lerp(self, other, weight):
+        return _Color(*(int(a + (b - a) * weight) for a, b in zip(self, other)))
+
+_ColorClass = pygame.Color if pygame is not None else _Color
+RED = _ColorClass(255, 0, 0)
+BLUE = _ColorClass(120, 120, 120)
+GREEN = _ColorClass(0, 255, 0)
+BACKGROUND_COLOR = _ColorClass(10, 5, 20)
 COLOR_SHIFT = 199
 GRAD_SCALE = .08
 
@@ -51,7 +60,7 @@ def random_vibrant_color():
 
 def get_random_color():
         R, G, B = random_vibrant_color()
-        return pygame.Color(R, G, B)
+        return _ColorClass(R, G, B)
 
 color = get_random_color()
 old_color = color
@@ -103,7 +112,7 @@ class Playground:
             self.pendulums[i].pivot[1] = coords[1] + self.pendulums[i-1].pivot[1]
         coords = (self.pendulums[self.count-1].get_length()*math.sin(self.pendulums[self.count-1].config[1]), self.pendulums[self.count-1].get_length()*math.cos(self.pendulums[self.count-1].config[1]))
         global prev_dot
-        prev_dot = pygame.Vector2(coords[0] + self.pendulums[self.count-1].pivot[0], coords[1] + self.pendulums[self.count-1].pivot[1])
+        prev_dot = (coords[0] + self.pendulums[self.count-1].pivot[0], coords[1] + self.pendulums[self.count-1].pivot[1])
         
 
     def draw(self, screen):
@@ -214,30 +223,44 @@ class Playground:
         text_rect4 = text_surface4.get_rect(topleft=(0, 90))
         screen.blit(text_surface4, text_rect4)
 
-playground = Playground(PENDULUM_COUNT)
+def main():
+    global WIDTH, HEIGHT, screen, clock, font, dot_surface, show_dots, DT, TOP_PIVOT_DEPTH
+    pygame.init()
+    info = pygame.display.Info()
+    WIDTH = info.current_w
+    HEIGHT = info.current_h
+    TOP_PIVOT_DEPTH = HEIGHT / 2
+    screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN | pygame.DOUBLEBUF)
+    pygame.display.set_caption("Spring Pendulum Simulation")
+    clock = pygame.time.Clock()
+    font = pygame.font.Font(None, 36)
+    dot_surface = pygame.Surface((WIDTH, HEIGHT))
+    dot_surface.fill("black")
 
-while running:
-    # poll for events
-    # pygame.QUIT event means the user clicked X to close your window
-    for event in pygame.event.get():
-        if event.type in (pygame.QUIT, pygame.KEYDOWN):
-            running = False
-        elif event.type == pygame.MOUSEBUTTONDOWN:
-            dot_surface.fill(BACKGROUND_COLOR)
-            show_dots = not show_dots
-    screen.fill(BACKGROUND_COLOR)
-    if show_dots:
-        screen.blit(dot_surface, (0,0))
-    playground.draw_energy()
-    playground.draw(screen)
-    for _ in range(25):
-        playground.update()
-    DT = clock.tick(2000) * TIME_SCALE / 1000
-    # flip() the display to put your work on screen
-    pygame.display.flip()
+    playground = Playground(PENDULUM_COUNT)
+    running = True
+    while running:
+        # poll for events
+        # pygame.QUIT event means the user clicked X to close your window
+        for event in pygame.event.get():
+            if event.type in (pygame.QUIT, pygame.KEYDOWN):
+                running = False
+            elif event.type == pygame.MOUSEBUTTONDOWN:
+                dot_surface.fill(BACKGROUND_COLOR)
+                show_dots = not show_dots
+        screen.fill(BACKGROUND_COLOR)
+        if show_dots:
+            screen.blit(dot_surface, (0, 0))
+        playground.draw_energy()
+        playground.draw(screen)
+        for _ in range(25):
+            playground.update()
+        DT = clock.tick(2000) * TIME_SCALE / 1000
+        # flip() the display to put your work on screen
+        pygame.display.flip()
 
-    # limits FPS to 60
-    # dt is delta time in seconds since last frame, used for framerate-
-    # independent physics.
+    pygame.quit()
 
-pygame.quit()
+
+if __name__ == "__main__":
+    main()
