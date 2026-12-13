@@ -20,17 +20,22 @@ itself; regenerate it with `python tools/make_demo_svg.py`.
   applied per link.
 - The system is integrated with fourth-order Runge–Kutta, advancing the
   whole chain together through each stage.
-- Spring colour encodes stretch (red when compressed, blue when extended),
-  and the mass colour cycles smoothly over time.
+- Springs are drawn as coils whose colour encodes stretch (red when
+  compressed, blue when extended), masses use a fixed palette, and the
+  last mass leaves a fading trail — the same look as the SVG demo above.
+  The view auto-scales so the whole chain stays on screen, and a small
+  HUD shows the energy breakdown and drift.
 
 ## Running
 
     pip install pygame numpy
     python pendulum.py
 
-The simulation opens fullscreen. Key parameters (gravity, spring constant,
-natural length, pendulum count, time scale) are constants at the top of
-`pendulum.py`.
+The simulation opens fullscreen with a chain of three pendulums.
+Controls: `1`–`5` set the chain length, `R` resets with new random
+initial conditions, clicking toggles the trail, and `Esc` quits.
+Key parameters (gravity, spring constant, natural length, pendulum
+count, time scale) are constants at the top of `pendulum.py`.
 
 `physics.ipynb` contains the supporting notebook work.
 

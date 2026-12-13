@@ -1,12 +1,14 @@
-# Example file showing a circle moving on screen
+# Spring pendulum simulation: Lagrangian physics, pygame rendering
+# styled after assets/demo.svg (dark background, stretch-coloured
+# coil springs, fixed mass palette, fading trail).
 try:
     import pygame
-except ImportError:  # headless use (tests/GIF): physics needs no pygame
+except ImportError:  # headless use (tests/SVG): physics needs no pygame
     pygame = None
 import math
 import numpy as np
 import random
-import colorsys
+from collections import deque
 
 # Window size defaults; main() replaces these with the display size.
 # Keeping pygame initialisation inside main() lets the physics be
@@ -26,13 +28,12 @@ MAX_LENGTH_VEL = 75000
 MAX_ANGLE_VEL = 75000
 DT = 0
 TIME_SCALE = 0.02
-PENDULUM_COUNT = 1
+PENDULUM_COUNT = 3
 TOP_PIVOT_DEPTH = HEIGHT/2
 
-#Surface for drawing pendulum path (created in main())
-dot_surface = None
-show_dots = False
-prev_dot = (0, 0)
+# Fading trail behind the last mass (toggle with a mouse click).
+show_trail = True
+TRAIL_LENGTH = 140  # points kept; alpha ramps up toward the mass
 
 #Color paraemters
 class _Color(tuple):
@@ -44,50 +45,31 @@ class _Color(tuple):
         return _Color(*(int(a + (b - a) * weight) for a, b in zip(self, other)))
 
 _ColorClass = pygame.Color if pygame is not None else _Color
-RED = _ColorClass(255, 0, 0)
-BLUE = _ColorClass(120, 120, 120)
-GREEN = _ColorClass(0, 255, 0)
-BACKGROUND_COLOR = _ColorClass(10, 5, 20)
-COLOR_SHIFT = 199
+# Palette shared with assets/demo.svg / tools/make_demo_svg.py.
+RED = _ColorClass(255, 0, 0)            # spring compressed
+BLUE = _ColorClass(90, 140, 255)        # spring extended
+BACKGROUND_COLOR = _ColorClass(10, 5, 20)   # #0a0514
+PIVOT_COLOR = (232, 232, 240)           # #e8e8f0
+MASS_COLORS = [(255, 209, 102),         # #ffd166
+               (6, 214, 160),           # #06d6a0
+               (239, 71, 111)]          # #ef476f
+HUD_COLOR = (168, 162, 190)
+HUD_DIM_COLOR = (110, 104, 135)
 GRAD_SCALE = .08
 
-def random_vibrant_color():
-    h = random.random()  # Random hue (0 to 1)
-    s = random.uniform(0.7, 1.0)  # High saturation (avoid dullness)
-    v = random.uniform(0.7, 1.0)  # High brightness (avoid darkness)
-    r, g, b = colorsys.hsv_to_rgb(h, s, v)  # Convert HSV to RGB
-    return (int(r * 255), int(g * 255), int(b * 255))
 
-def get_random_color():
-        R, G, B = random_vibrant_color()
-        return _ColorClass(R, G, B)
+def _blend(color, background, alpha):
+    """color at opacity alpha over background (trail fading)."""
+    return tuple(round(b + (c - b) * alpha)
+                 for c, b in zip(color, background))
 
-color = get_random_color()
-old_color = color
+
 class Pendulum:
     def __init__(self):
         self.pivot = [WIDTH/2, TOP_PIVOT_DEPTH]
         self.config = [.1*SPRING_NAT_LEN + 2.9*SPRING_NAT_LEN*random.random(), -np.pi + 2*np.pi*random.random()] #Length, angle
         self.velocity = [0.0, 0.0] #Length, angle (all pendulums start at rest)
-        self.color_counter = 0
-    
-    def draw(self, screen):
-        global color, old_color
-        try:
-            coords = (self.get_length()*math.sin(self.config[1]), self.get_length()*math.cos(self.config[1]))
-        except Exception as e:
-            print(self.config[1])
-        self.color_counter += 1
-        pivot_vector = pygame.Vector2(self.pivot[0], self.pivot[1])
-        coord_vector = pygame.Vector2(self.pivot[0] + coords[0], self.pivot[1] + coords[1])
-        pygame.draw.line(screen, self.get_spring_color(), pivot_vector, coord_vector)
-        if self.color_counter == 1000:
-            color = get_random_color()
-            self.color_counter = 0
-        elif self.color_counter == COLOR_SHIFT:
-            old_color = color
-        pygame.draw.circle(screen, (old_color).lerp(color, min(COLOR_SHIFT, self.color_counter)/COLOR_SHIFT), coord_vector, 20)
-        
+
     def get_spring_color(self):
         weight = 1 / (1 + np.exp(-GRAD_SCALE * (self.get_length() - SPRING_NAT_LEN)))
         return RED.lerp(BLUE, weight)
@@ -101,35 +83,101 @@ class Pendulum:
 class Playground:
     def __init__(self, count):
         self.count = count
-        self.total_energy = np.array([0,0,0,0])
         self.pendulums = [Pendulum() for _ in range(count)]
-        for i in range(1, count):
-            coords = (self.pendulums[i-1].get_length()*math.sin(self.pendulums[i-1].config[1]), self.pendulums[i-1].get_length()*math.cos(self.pendulums[i-1].config[1]))
-            self.pendulums[i].pivot[0] = coords[0] + self.pendulums[i-1].pivot[0]
-            self.pendulums[i].pivot[1] = coords[1] + self.pendulums[i-1].pivot[1]
-        coords = (self.pendulums[self.count-1].get_length()*math.sin(self.pendulums[self.count-1].config[1]), self.pendulums[self.count-1].get_length()*math.cos(self.pendulums[self.count-1].config[1]))
-        global prev_dot
-        prev_dot = (coords[0] + self.pendulums[self.count-1].pivot[0], coords[1] + self.pendulums[self.count-1].pivot[1])
-        
+        self.trail = deque(maxlen=TRAIL_LENGTH)
+        self.total_energy = self.compute_energy()
+        self.initial_energy = self.total_energy[0]
+
+    def positions(self):
+        """Screen positions [pivot, mass_1, ..., mass_N].
+
+        Scaled to fit the window (like the SVG demo's fitted
+        viewBox): equilibrium hanging length is N natural lengths
+        plus each link's stretch under the masses below it.
+        """
+        hanging = self.count * SPRING_NAT_LEN \
+            + (GRAVITY / SPRING) * self.count * (self.count + 1) / 2
+        scale = min(1.0, HEIGHT * 0.52 / (hanging * 1.35),
+                    WIDTH * 0.46 / (hanging * 1.35))
+        x, y = WIDTH / 2, TOP_PIVOT_DEPTH
+        points = [(x, y)]
+        for p in self.pendulums:
+            x += scale * p.get_length() * math.sin(p.config[1])
+            y += scale * p.get_length() * math.cos(p.config[1])
+            points.append((x, y))
+        return points
+
+    def update_trail(self):
+        point = self.positions()[-1]
+        if not self.trail or math.dist(point, self.trail[-1]) > 2:
+            self.trail.append(point)
 
     def draw(self, screen):
-        global prev_dot
-        self.pendulums[0].draw(screen)
-        coords = (self.pendulums[0].get_length()*math.sin(self.pendulums[0].config[1]), self.pendulums[0].get_length()*math.cos(self.pendulums[0].config[1]))
-        dot_coords = pygame.Vector2(self.pendulums[0].pivot[0] + coords[0], self.pendulums[0].pivot[1] + coords[1])
-        if self.count == 1 and show_dots:
-                pygame.draw.line(dot_surface, "white", prev_dot, dot_coords)
-        prev_dot = dot_coords if self.count == 1 else prev_dot
-        for i in range(1, self.count):
-            coords = (self.pendulums[i-1].get_length()*math.sin(self.pendulums[i-1].config[1]), self.pendulums[i-1].get_length()*math.cos(self.pendulums[i-1].config[1]))
-            self.pendulums[i].pivot[0] = coords[0] + self.pendulums[i-1].pivot[0]
-            self.pendulums[i].pivot[1] = coords[1] + self.pendulums[i-1].pivot[1]
-            self.pendulums[i].draw(screen)
-            coords = (self.pendulums[i].get_length()*math.sin(self.pendulums[i].config[1]), self.pendulums[i].get_length()*math.cos(self.pendulums[i].config[1]))
-            dot_coords = pygame.Vector2(self.pendulums[i].pivot[0] + coords[0], self.pendulums[i].pivot[1] + coords[1])
-            if i == self.count-1 and show_dots:
-                pygame.draw.line(dot_surface, "white", prev_dot, dot_coords)
-            prev_dot = dot_coords if i == self.count-1 else prev_dot
+        points = self.positions()
+        scale = min(WIDTH, HEIGHT)
+        mass_radius = max(10, min(18, round(scale * 0.02)))
+        if show_trail:
+            self._draw_trail(screen)
+        for i, pendulum in enumerate(self.pendulums):
+            self._draw_coil(screen, points[i], points[i + 1],
+                            pendulum.get_spring_color())
+        # Pivot marker, then masses on top of the springs.
+        pygame.draw.circle(screen, PIVOT_COLOR, points[0], 4)
+        for i, point in enumerate(points[1:]):
+            color = MASS_COLORS[i % len(MASS_COLORS)]
+            pygame.draw.circle(screen, color, point, mass_radius)
+            rim = _blend(color, BACKGROUND_COLOR, 0.55)
+            pygame.draw.circle(screen, rim, point, mass_radius, 1)
+
+    def _draw_trail(self, screen):
+        # Segments fade in toward the mass, in the last mass's colour
+        # (pre-blended against the background, like the SVG opacities).
+        points = list(self.trail)
+        if len(points) < 2:
+            return
+        color = MASS_COLORS[(self.count - 1) % len(MASS_COLORS)]
+        for i in range(1, len(points)):
+            frac = i / (len(points) - 1)
+            alpha = 0.75 * frac ** 1.5
+            pygame.draw.line(screen,
+                             _blend(color, BACKGROUND_COLOR, alpha),
+                             points[i - 1], points[i],
+                             3 if frac > 0.66 else 2)
+            pygame.draw.circle(screen,
+                               _blend(color, BACKGROUND_COLOR, alpha),
+                               points[i], 1)
+
+    @staticmethod
+    def _draw_coil(screen, start, end, color):
+        """Spring as a sine coil with straight lead-ins at both ends."""
+        sx, sy = start
+        dx, dy = end[0] - sx, end[1] - sy
+        length = math.hypot(dx, dy)
+        if length < 1:
+            return
+        ux, uy = dx / length, dy / length
+        px, py = -uy, ux  # perpendicular
+        lead = min(16.0, length * 0.14)
+        coil = length - 2 * lead
+        turns = max(4, min(16, round(coil / 17)))
+        amplitude = 6.0
+        samples = turns * 10
+        points = [(sx, sy)]
+        for j in range(samples + 1):
+            t = j / samples
+            # Taper the coil amplitude at both ends so it meets the
+            # lead-ins smoothly.
+            envelope = min(1.0, 4 * t, 4 * (1 - t))
+            offset = amplitude * envelope \
+                * math.sin(2 * math.pi * turns * t)
+            along = lead + coil * t
+            points.append((sx + ux * along + px * offset,
+                           sy + uy * along + py * offset))
+        points.append(end)
+        pygame.draw.lines(screen, color, False, points, 3)
+        # Round joints/caps.
+        for point in points[::5] + [points[0], points[-1]]:
+            pygame.draw.circle(screen, color, point, 2)
 
     def accelerations(self, configs, velocities):
         """Exact equations of motion from the Lagrangian, as M(q) q_ddot = rhs.
@@ -239,23 +287,27 @@ class Playground:
         return np.array([kinetic + spring + gravity,
                          kinetic, spring, gravity])
 
-    def draw_energy(self):
-        #Debug info
-        text_surface1 = font.render(f"Energy: {self.total_energy[0]:.2f}", True, "white")
-        text_rect1 = text_surface1.get_rect(topleft=(0, 0))
-        screen.blit(text_surface1, text_rect1)
-        text_surface2 = font.render(f"Kinetic Energy: {self.total_energy[1]:.2f}", True, "white")
-        text_rect2 = text_surface2.get_rect(topleft=(0, 30))
-        screen.blit(text_surface2, text_rect2)
-        text_surface3 = font.render(f"Spring Energy: {self.total_energy[2]:.2f}", True, "white")
-        text_rect3 = text_surface3.get_rect(topleft=(0, 60))
-        screen.blit(text_surface3, text_rect3)
-        text_surface4 = font.render(f"Gravitational: {self.total_energy[3]:.2f}", True, "white")
-        text_rect4 = text_surface4.get_rect(topleft=(0, 90))
-        screen.blit(text_surface4, text_rect4)
+    def draw_hud(self, screen):
+        if font is None:
+            return
+        total, kinetic, spring, gravity = self.total_energy
+        drift = abs(total - self.initial_energy) \
+            / max(abs(self.initial_energy), 1e-9)
+        lines = [
+            (f"spring pendulum   N = {self.count}", HUD_COLOR),
+            (f"E {total:,.0f}   KE {kinetic:,.0f}   "
+             f"spring {spring:,.0f}   grav {gravity:,.0f}", HUD_COLOR),
+            (f"energy drift {drift:.1e}", HUD_DIM_COLOR),
+        ]
+        for i, (text, color) in enumerate(lines):
+            screen.blit(font.render(text, True, color),
+                        (18, 16 + i * 20))
+        hint = "1-5 chain length · R reset · click trail · Esc quit"
+        surface = font.render(hint, True, HUD_DIM_COLOR)
+        screen.blit(surface, (18, HEIGHT - 30))
 
 def main():
-    global WIDTH, HEIGHT, screen, clock, font, dot_surface, show_dots, DT, TOP_PIVOT_DEPTH
+    global WIDTH, HEIGHT, screen, clock, font, show_trail, DT, TOP_PIVOT_DEPTH
     pygame.init()
     info = pygame.display.Info()
     WIDTH = info.current_w
@@ -264,28 +316,30 @@ def main():
     screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN | pygame.DOUBLEBUF)
     pygame.display.set_caption("Spring Pendulum Simulation")
     clock = pygame.time.Clock()
-    font = pygame.font.Font(None, 36)
-    dot_surface = pygame.Surface((WIDTH, HEIGHT))
-    dot_surface.fill("black")
+    font = pygame.font.SysFont("monospace", 15)
 
     playground = Playground(PENDULUM_COUNT)
     running = True
     while running:
-        # poll for events
-        # pygame.QUIT event means the user clicked X to close your window
         for event in pygame.event.get():
-            if event.type in (pygame.QUIT, pygame.KEYDOWN):
+            if event.type == pygame.QUIT:
                 running = False
+            elif event.type == pygame.KEYDOWN:
+                if event.key in (pygame.K_ESCAPE, pygame.K_q):
+                    running = False
+                elif event.key == pygame.K_r:
+                    playground = Playground(playground.count)
+                elif pygame.K_1 <= event.key <= pygame.K_5:
+                    playground = Playground(event.key - pygame.K_0)
             elif event.type == pygame.MOUSEBUTTONDOWN:
-                dot_surface.fill(BACKGROUND_COLOR)
-                show_dots = not show_dots
+                show_trail = not show_trail
+                playground.trail.clear()
         screen.fill(BACKGROUND_COLOR)
-        if show_dots:
-            screen.blit(dot_surface, (0, 0))
-        playground.draw_energy()
         playground.draw(screen)
+        playground.draw_hud(screen)
         for _ in range(25):
             playground.update()
+        playground.update_trail()
         DT = clock.tick(2000) * TIME_SCALE / 1000
         # flip() the display to put your work on screen
         pygame.display.flip()
