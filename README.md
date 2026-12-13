@@ -5,7 +5,10 @@ that can both stretch and swing — written in Python with Pygame and NumPy.
 The playground supports a chain of coupled pendulums, where each pendulum's
 pivot hangs from the previous mass.
 
-![Demo: a chain of three coupled spring pendulums](assets/demo.gif)
+![Demo: a chain of three coupled spring pendulums](assets/demo.svg)
+
+The demo above is a SMIL-animated SVG generated from the simulation
+itself; regenerate it with `python tools/make_demo_svg.py`.
 
 ## Physics
 
