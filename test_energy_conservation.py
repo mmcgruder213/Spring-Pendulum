@@ -3,8 +3,11 @@
 With air resistance off (AIR_RES = 0) the system is conservative, so
 total mechanical energy (kinetic + spring potential + gravitational
 potential) should stay constant up to integration error. This checks
-that the RK4 update in pendulum.Playground actually behaves that way
-for the default single-pendulum configuration.
+that the Lagrangian equations of motion and the RK4 update in
+pendulum.Playground actually behave that way, for a single pendulum
+and for coupled chains. (The original hand-derived chain coupling
+drifted ~23% over 20 s for three pendulums; the mass-matrix
+formulation conserves energy to ~1e-7 relative.)
 
 Run directly:  python test_energy_conservation.py
 Or with pytest: pytest test_energy_conservation.py
@@ -58,19 +61,33 @@ def run_simulation(count=1, dt=0.002, duration=20.0):
     return initial, max_drift
 
 
-def test_energy_is_conserved():
-    initial, max_drift = run_simulation()
+def check_energy_is_conserved(count):
+    initial, max_drift = run_simulation(count=count)
     relative_drift = max_drift / abs(initial)
-    # Measured drift is ~2e-8 relative over 20 s at dt=0.002; the
-    # tolerance leaves two orders of magnitude of headroom while still
-    # catching a broken integrator (Euler would drift ~1e-2 or worse).
-    assert relative_drift < 1e-6, f"relative energy drift {relative_drift:.3e}"
+    # Measured drift is ~2e-8 relative for one pendulum and ~1e-7
+    # for chains over 20 s at dt=0.002; the tolerance leaves an
+    # order of magnitude of headroom while still catching broken
+    # equations or integrators (the old chain coupling drifted
+    # ~2e-1, and Euler integration would drift ~1e-2 or worse).
+    assert relative_drift < 1e-6, (
+        f"count={count}: relative energy drift {relative_drift:.3e}")
+    return initial, max_drift, relative_drift
+
+
+def test_single_pendulum_energy_is_conserved():
+    check_energy_is_conserved(1)
+
+
+def test_chain_energy_is_conserved():
+    for count in (2, 3, 5):
+        check_energy_is_conserved(count)
 
 
 if __name__ == "__main__":
-    initial, max_drift = run_simulation()
-    print(f"initial energy:      {initial:,.1f}")
-    print(f"max absolute drift:  {max_drift:.4f} over 20 s (dt=0.002)")
-    print(f"max relative drift:  {max_drift / abs(initial):.3e}")
-    test_energy_is_conserved()
-    print("PASS: energy conserved to within 1e-6 relative")
+    for count in (1, 2, 3, 5):
+        initial, max_drift, relative_drift = check_energy_is_conserved(count)
+        print(f"count={count}: initial energy {initial:,.1f}, "
+              f"max drift {max_drift:.4f} over 20 s (dt=0.002), "
+              f"relative {relative_drift:.3e}")
+    print("PASS: energy conserved to within 1e-6 relative "
+          "for single pendulum and chains")

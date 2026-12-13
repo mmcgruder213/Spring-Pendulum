@@ -13,10 +13,13 @@ itself; regenerate it with `python tools/make_demo_svg.py`.
 ## Physics
 
 - State per pendulum is length and angle, with their velocities.
-- Accelerations are derived from the spring force, gravity, and optional air
-  resistance, including the coupling terms between neighbouring pendulums in
-  a chain.
-- The system is integrated with fourth-order Runge–Kutta.
+- Equations of motion are derived from the Lagrangian for a chain of unit
+  masses in series and solved in mass-matrix form, `M(q) q_ddot = rhs`,
+  each step — so the coupling between links (including Coriolis and
+  centripetal terms) is exact, and optional quadratic air resistance is
+  applied per link.
+- The system is integrated with fourth-order Runge–Kutta, advancing the
+  whole chain together through each stage.
 - Spring colour encodes stretch (red when compressed, blue when extended),
   and the mass colour cycles smoothly over time.
 
@@ -35,15 +38,17 @@ natural length, pendulum count, time scale) are constants at the top of
 
 With air resistance off the system is conservative, so total mechanical
 energy (kinetic + spring + gravitational) should stay constant up to
-integration error. `test_energy_conservation.py` checks this for the
-default single-pendulum configuration over 20 simulated seconds:
+integration error. `test_energy_conservation.py` checks this over 20
+simulated seconds for a single pendulum and for chains of 2, 3, and 5:
 
     python test_energy_conservation.py
 
-Measured result: maximum relative energy drift of about **2×10⁻⁸**
-(dt = 0.002), confirming the RK4 integrator is behaving correctly.
-Note the test covers the single-pendulum case; the coupled-chain
-equations are not yet energy-conserving and are still being worked on.
+Measured maximum relative energy drift (dt = 0.002): about **2×10⁻⁸**
+for a single pendulum and **1×10⁻⁷** for a three-pendulum chain,
+confirming both the Lagrangian equations and the RK4 integrator are
+behaving correctly. (An earlier hand-derived chain coupling drifted
+~23% over the same run; deriving the equations from the Lagrangian
+fixed it, and the test now guards against regressions.)
 
 ## Tools
 

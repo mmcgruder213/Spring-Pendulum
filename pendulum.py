@@ -98,9 +98,6 @@ class Pendulum:
     def get_speed(self):
         return max(math.sqrt(self.velocity[0]**2 + (self.get_length()*self.velocity[1])**2), 0.01)
 
-    def get_vector(self):
-        return np.array([-SPRING*(self.get_length() - SPRING_NAT_LEN), -GRAVITY, -AIR_RES * self.velocity[0]**2, -AIR_RES * (self.get_length() * self.velocity[1])**2]).T
-
 class Playground:
     def __init__(self, count):
         self.count = count
@@ -134,80 +131,114 @@ class Playground:
                 pygame.draw.line(dot_surface, "white", prev_dot, dot_coords)
             prev_dot = dot_coords if i == self.count-1 else prev_dot
 
-    def compute_transform(self, i, j):
-        return np.array([[np.cos(self.pendulums[j].config[1] - self.pendulums[i].config[1]), -(self.count - i) * np.cos(self.pendulums[i].config[1]), np.sign(self.pendulums[i].velocity[0]), 0],
-                         [np.sin(self.pendulums[j].config[1] - self.pendulums[i].config[1]), (self.count - i) * np.sin(self.pendulums[i].config[1]), 0, np.sign(self.pendulums[i].velocity[1])]])
-    
-    def compute_correction(self, i):
-        pend = self.pendulums[i]
-        return np.array([pend.get_length()*(pend.velocity[1]**2), -2 * pend.velocity[0] * pend.velocity[1]]).T
-    
-    def get_accel(self, i):
-        #Use 4th order Runge-Kutta to update velocity
-        current_vector = self.pendulums[i].get_vector()
-        if i == 0:
-            if self.count > 1:
-                below_vector = self.pendulums[i+1].get_vector()
-                accel1 = self.compute_transform(i, i) @ current_vector - self.compute_transform(i, i + 1) @ below_vector
-            else:
-                accel1 = self.compute_transform(i, i) @ current_vector
-        elif i < self.count-1:
-            below_vector, above_vector = self.pendulums[i+1].get_vector(), self.pendulums[i-1].get_vector()
-            accel1 = -self.compute_transform(i, i-1) @ above_vector + 2 * self.compute_transform(i, i) @ current_vector - self.compute_transform(i, i + 1) @ below_vector
-        else:
-            above_vector = self.pendulums[i-1].get_vector()
-            accel1 = -self.compute_transform(i, i-1) @ above_vector + 2 * self.compute_transform(i, i) @ current_vector
-        accel1 = accel1 + self.compute_correction(i)
-        accel1 = accel1.T
-        accel1[1] = accel1[1] / self.pendulums[i].get_length()
-        return accel1
-        
-    def rotation(self, i):
-        L = self.pendulums[i].get_length()
-        return np.array([[math.sin(self.pendulums[i].config[1]), math.cos(self.pendulums[i].config[1])], [L * math.cos(self.pendulums[i].config[1]), -L * math.sin(self.pendulums[i].config[1])]])   
+    def accelerations(self, configs, velocities):
+        """Exact equations of motion from the Lagrangian, as M(q) q_ddot = rhs.
+
+        Coordinates q = (l_0, theta_0, l_1, theta_1, ...): link i has
+        length l_i and angle theta_i from the downward vertical, and
+        mass a (unit mass) sits at r_a = sum_{i<=a} l_i e_i with
+        e_i = (sin theta_i, cos theta_i), e_i_perp = (cos theta_i,
+        -sin theta_i). Kinetic energy T = 1/2 sum_a |r_a_dot|^2 and
+        potential V = sum_a [1/2 SPRING (l_a - SPRING_NAT_LEN)^2
+        - GRAVITY * depth_a]. With Jacobians J_a = dr_a/dq (columns
+        e_i and l_i e_i_perp for i <= a), Euler-Lagrange gives
+
+            M(q) q_ddot = sum_a J_a^T (F_a - J_a_dot q_dot),
+
+        where M = sum_a J_a^T J_a is the mass matrix, F_a is the
+        force on mass a (gravity plus the springs above and below
+        it), and J_a_dot q_dot = sum_{i<=a} (2 l_i_dot theta_i_dot
+        e_i_perp - l_i theta_i_dot^2 e_i) collects the Coriolis and
+        centripetal terms. For a single pendulum this reduces to
+        l_ddot = -SPRING (l - SPRING_NAT_LEN) + GRAVITY cos(theta)
+        + l theta_dot^2 and theta_ddot = -(GRAVITY/l) sin(theta)
+        - 2 l_dot theta_dot / l, as before; for a chain it couples
+        every link correctly, so total energy is conserved.
+        """
+        n = self.count
+        lengths = np.array([max(c[0], 1e-9) for c in configs])
+        angles = np.array([c[1] for c in configs])
+        length_vels = np.array([v[0] for v in velocities])
+        angle_vels = np.array([v[1] for v in velocities])
+        e = np.stack([np.sin(angles), np.cos(angles)], axis=1)
+        e_perp = np.stack([np.cos(angles), -np.sin(angles)], axis=1)
+        # Per-link contribution to J_a_dot q_dot for every mass below it.
+        bias_links = (2 * length_vels * angle_vels)[:, None] * e_perp \
+            - (lengths * angle_vels**2)[:, None] * e
+        mass_matrix = np.zeros((2 * n, 2 * n))
+        rhs = np.zeros(2 * n)
+        for a in range(n):
+            jacobian = np.zeros((2, 2 * n))
+            jacobian[:, 0:2 * (a + 1):2] = e[:a + 1].T
+            jacobian[:, 1:2 * (a + 1):2] = (lengths[:a + 1, None]
+                                            * e_perp[:a + 1]).T
+            # Gravity (screen y grows downward) and spring above;
+            # the spring below pulls mass a toward mass a+1.
+            force = np.array([0.0, GRAVITY]) \
+                - SPRING * (lengths[a] - SPRING_NAT_LEN) * e[a]
+            if a + 1 < n:
+                force = force + SPRING * (lengths[a + 1] - SPRING_NAT_LEN) \
+                    * e[a + 1]
+            mass_matrix += jacobian.T @ jacobian
+            rhs += jacobian.T @ (force - bias_links[:a + 1].sum(axis=0))
+        if AIR_RES:
+            # Quadratic drag per link, as generalized forces; matches
+            # the original single-pendulum drag terms exactly.
+            rhs[0::2] -= AIR_RES * np.sign(length_vels) * length_vels**2
+            rhs[1::2] -= AIR_RES * np.sign(angle_vels) * lengths \
+                * (lengths * angle_vels)**2
+        return np.linalg.solve(mass_matrix, rhs).reshape(n, 2)
+
+    def derivatives(self, state):
+        """d/dt of the full state [[l, theta, l_dot, theta_dot], ...]."""
+        configs = state[:, 0:2]
+        velocities = state[:, 2:4]
+        return np.hstack([velocities,
+                          self.accelerations(configs, velocities)])
 
     def update(self):
-        self.total_energy = np.array([0.0,0.0,0.0,0.0])
-        new_configs = []
-        for i in range(self.count):
-            y = np.array([self.pendulums[i].config[0], self.pendulums[i].config[1], self.pendulums[i].velocity[0], self.pendulums[i].velocity[1]])
-            derivatives = np.hstack((y[2:4], self.get_accel(i)))
-            k1 = DT * derivatives
-            y += k1/2
-            self.pendulums[i].config[0], self.pendulums[i].config[1], self.pendulums[i].velocity[0], self.pendulums[i].velocity[1] = y
+        # One RK4 step of size DT on the coupled state of the whole
+        # chain (all links advance together through each stage).
+        state = np.array([[p.config[0], p.config[1],
+                           p.velocity[0], p.velocity[1]]
+                          for p in self.pendulums], dtype=float)
+        k1 = DT * self.derivatives(state)
+        k2 = DT * self.derivatives(state + k1 / 2)
+        k3 = DT * self.derivatives(state + k2 / 2)
+        k4 = DT * self.derivatives(state + k3)
+        state = state + (k1 + 2 * k2 + 2 * k3 + k4) / 6
+        state[:, 2] = np.clip(state[:, 2],
+                              -MAX_LENGTH_VEL, MAX_LENGTH_VEL)
+        state[:, 3] = np.clip(state[:, 3],
+                              -MAX_ANGLE_VEL, MAX_ANGLE_VEL)
+        for pendulum, row in zip(self.pendulums, state):
+            pendulum.config[0], pendulum.config[1] = row[0], row[1]
+            pendulum.velocity[0], pendulum.velocity[1] = row[2], row[3]
+        self.total_energy = self.compute_energy()
 
-            y = np.array([self.pendulums[i].config[0], self.pendulums[i].config[1], self.pendulums[i].velocity[0], self.pendulums[i].velocity[1]])
-            derivatives = np.hstack((y[2:4], self.get_accel(i)))
-            k2 = DT * derivatives
-            y += k2/2 - k1/2
-            self.pendulums[i].config[0], self.pendulums[i].config[1], self.pendulums[i].velocity[0], self.pendulums[i].velocity[1] = y
+    def compute_energy(self):
+        """[total, kinetic, spring, gravitational], unit mass each.
 
-            y = np.array([self.pendulums[i].config[0], self.pendulums[i].config[1], self.pendulums[i].velocity[0], self.pendulums[i].velocity[1]])
-            derivatives = np.hstack((y[2:4], self.get_accel(i)))
-            k3 = DT * derivatives
-            y += k3 - k2/2
-            self.pendulums[i].config[0], self.pendulums[i].config[1], self.pendulums[i].velocity[0], self.pendulums[i].velocity[1] = y
+        Velocities and depth accumulate down the chain; gravitational
+        potential is -GRAVITY * depth below the top pivot.
+        """
+        velocity = np.zeros(2)
+        depth = 0.0
+        kinetic = spring = gravity = 0.0
+        for p in self.pendulums:
+            length, angle = p.get_length(), p.config[1]
+            velocity = velocity + np.array([
+                p.velocity[0] * math.sin(angle)
+                + length * p.velocity[1] * math.cos(angle),
+                p.velocity[0] * math.cos(angle)
+                - length * p.velocity[1] * math.sin(angle)])
+            depth += length * math.cos(angle)
+            kinetic += 0.5 * float(velocity @ velocity)
+            spring += 0.5 * SPRING * (length - SPRING_NAT_LEN)**2
+            gravity += -GRAVITY * depth
+        return np.array([kinetic + spring + gravity,
+                         kinetic, spring, gravity])
 
-            y = np.array([self.pendulums[i].config[0], self.pendulums[i].config[1], self.pendulums[i].velocity[0], self.pendulums[i].velocity[1]])
-            derivatives = np.hstack((y[2:4], self.get_accel(i)))
-            k4 = DT * derivatives
-
-            y -= k3
-            self.pendulums[i].config[0], self.pendulums[i].config[1], self.pendulums[i].velocity[0], self.pendulums[i].velocity[1] = y
-            y_new = y + (k1 + 2*k2 + 2*k3 + k4)/6
-            y_new[2] = max(-MAX_LENGTH_VEL, min(MAX_LENGTH_VEL, y_new[2]))
-            y_new[3] = max(-MAX_ANGLE_VEL, min(MAX_ANGLE_VEL, y_new[3])) 
-            new_configs.append(y_new)
-        x = np.array([0.0,0.0])
-        for i in range(self.count):
-            #Calculate energy
-            x += x + np.array([self.pendulums[i].velocity[0], self.pendulums[i].velocity[1]]) @ self.rotation(i)
-            kinetic = 0.5 * (x[0]**2 + x[1]**2)
-            spring = 0.5 * SPRING * (self.pendulums[i].get_length() - SPRING_NAT_LEN)**2
-            gravity = GRAVITY * (TOP_PIVOT_DEPTH-(self.pendulums[i].pivot[1] + self.pendulums[i].get_length()*math.cos(self.pendulums[i].config[1])))
-            total = kinetic + spring + gravity
-            self.total_energy += np.array([total, kinetic, spring, gravity])
-            self.pendulums[i].config[0], self.pendulums[i].config[1], self.pendulums[i].velocity[0], self.pendulums[i].velocity[1] = new_configs[i]
     def draw_energy(self):
         #Debug info
         text_surface1 = font.render(f"Energy: {self.total_energy[0]:.2f}", True, "white")
