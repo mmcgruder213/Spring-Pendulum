@@ -7,7 +7,9 @@ that the Lagrangian equations of motion and the RK4 update in
 pendulum.Playground actually behave that way, for a single pendulum
 and for coupled chains. (The original hand-derived chain coupling
 drifted ~23% over 20 s for three pendulums; the mass-matrix
-formulation conserves energy to ~1e-7 relative.)
+formulation plus adaptive step-splitting conserves energy to
+~1e-10 relative. See README "Validation" for the 120 s check at the
+app's own frame timestep.)
 
 Run directly:  python test_energy_conservation.py
 Or with pytest: pytest test_energy_conservation.py
@@ -64,9 +66,11 @@ def run_simulation(count=1, dt=0.002, duration=20.0):
 def check_energy_is_conserved(count):
     initial, max_drift = run_simulation(count=count)
     relative_drift = max_drift / abs(initial)
-    # Measured drift is ~2e-8 relative for one pendulum and ~1e-7
-    # for chains over 20 s at dt=0.002; the tolerance leaves an
-    # order of magnitude of headroom while still catching broken
+    # Measured drift is ~2e-11 relative for one pendulum and ~3e-10
+    # for chains over 20 s at dt=0.002 (update() splits steps
+    # adaptively, so the effective substep is smaller); the
+    # tolerance leaves orders of magnitude of headroom while still
+    # catching broken
     # equations or integrators (the old chain coupling drifted
     # ~2e-1, and Euler integration would drift ~1e-2 or worse).
     assert relative_drift < 1e-6, (

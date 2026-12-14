@@ -28,6 +28,15 @@ MAX_LENGTH_VEL = 75000
 MAX_ANGLE_VEL = 75000
 DT = 0
 TIME_SCALE = 0.02
+# Adaptive substepping limit: an RK4 substep may advance the fastest
+# motion in the chain (spring oscillation, link rotation, or radial
+# motion) by at most this many radians. Ordinary motion needs no
+# subdivision at the app's frame timestep, but a link collapsing
+# toward zero length whips around far faster than the frame rate
+# resolves; subdividing only then keeps total-energy drift tiny
+# (see README "Validation") at small average cost.
+STEP_PHASE_LIMIT = 0.01
+MAX_SPLIT_DEPTH = 10  # smallest substep is DT / 2**MAX_SPLIT_DEPTH
 PENDULUM_COUNT = 3
 TOP_PIVOT_DEPTH = HEIGHT/2
 
@@ -244,21 +253,63 @@ class Playground:
         return np.hstack([velocities,
                           self.accelerations(configs, velocities)])
 
-    def update(self):
-        # One RK4 step of size DT on the coupled state of the whole
-        # chain (all links advance together through each stage).
-        state = np.array([[p.config[0], p.config[1],
-                           p.velocity[0], p.velocity[1]]
-                          for p in self.pendulums], dtype=float)
-        k1 = DT * self.derivatives(state)
-        k2 = DT * self.derivatives(state + k1 / 2)
-        k3 = DT * self.derivatives(state + k2 / 2)
-        k4 = DT * self.derivatives(state + k3)
+    @staticmethod
+    def _fastest_rate(state, dt):
+        """Fastest motion rate (rad/s) expected over the next dt.
+
+        The largest of the spring oscillation frequency
+        sqrt(SPRING), each link's angular velocity, and each
+        link's radial velocity relative to its length — plus a
+        forecast for a collapsing link: if the length is shrinking
+        toward l_min within this step, angular velocity grows
+        roughly like (l / l_min)**2 (angular-momentum
+        conservation) and the radial rate like |l_dot| / l_min.
+        Without the forecast, a mass whipping around a near-zero
+        length (observed: l = 0.23, theta_dot = 27,000 rad/s)
+        explodes inside a single frame-sized step before any
+        velocity-based criterion can react, and energy accuracy
+        is lost in that one step.
+        """
+        rate = math.sqrt(SPRING)
+        for length, _angle, length_vel, angle_vel in state:
+            rate = max(rate, abs(angle_vel),
+                       abs(length_vel) / max(length, 1.0))
+            l_min = max(length + min(length_vel, 0.0) * dt, 0.05)
+            if l_min < length:
+                rate = max(rate,
+                           abs(angle_vel) * (length / l_min) ** 2,
+                           abs(length_vel) / l_min)
+        return rate
+
+    def _advance(self, state, dt, depth=0):
+        """Advance state by dt, splitting the step in half
+        (recursively) while it would advance the fastest motion
+        by more than STEP_PHASE_LIMIT radians."""
+        if depth < MAX_SPLIT_DEPTH \
+                and dt * self._fastest_rate(state, dt) > STEP_PHASE_LIMIT:
+            state = self._advance(state, dt / 2, depth + 1)
+            return self._advance(state, dt / 2, depth + 1)
+        k1 = dt * self.derivatives(state)
+        k2 = dt * self.derivatives(state + k1 / 2)
+        k3 = dt * self.derivatives(state + k2 / 2)
+        k4 = dt * self.derivatives(state + k3)
         state = state + (k1 + 2 * k2 + 2 * k3 + k4) / 6
         state[:, 2] = np.clip(state[:, 2],
                               -MAX_LENGTH_VEL, MAX_LENGTH_VEL)
         state[:, 3] = np.clip(state[:, 3],
                               -MAX_ANGLE_VEL, MAX_ANGLE_VEL)
+        return state
+
+    def update(self):
+        # Advance by DT with RK4 on the coupled state of the whole
+        # chain (all links advance together through each stage),
+        # splitting adaptively when the motion is fast (see
+        # _advance). At the app's usual frame timestep this is a
+        # single step except during brief fast whips.
+        state = np.array([[p.config[0], p.config[1],
+                           p.velocity[0], p.velocity[1]]
+                          for p in self.pendulums], dtype=float)
+        state = self._advance(state, DT)
         for pendulum, row in zip(self.pendulums, state):
             pendulum.config[0], pendulum.config[1] = row[0], row[1]
             pendulum.velocity[0], pendulum.velocity[1] = row[2], row[3]
