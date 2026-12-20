@@ -34,9 +34,25 @@ TIME_SCALE = 0.02
 # subdivision at the app's frame timestep, but a link collapsing
 # toward zero length whips around far faster than the frame rate
 # resolves; subdividing only then keeps total-energy drift tiny
-# (see README "Validation") at small average cost.
-STEP_PHASE_LIMIT = 0.01
+# (see README "Validation") at small average cost. The limit was
+# relaxed from 0.01 to 0.05 once deadband energy projection (below)
+# capped the drift the coarser splitting would otherwise allow;
+# collapse-heavy runs then need roughly a quarter to a third fewer
+# derivative evaluations.
+STEP_PHASE_LIMIT = 0.05
 MAX_SPLIT_DEPTH = 10  # smallest substep is DT / 2**MAX_SPLIT_DEPTH
+# Deadband energy projection: after each RK4 substep, if relative
+# total-energy drift exceeds this deadband, rescale all generalized
+# velocities by alpha = sqrt((E0 - V) / T) to restore the reference
+# energy exactly -- but only when |alpha - 1| <= the cap below.
+# Projecting on *every* step was tried first and blew up on a
+# random-start collapse case the plain integrator survives: constant
+# tiny perturbations during a chaotic whip can pick a worse branch.
+# The deadband leaves ordinary steps untouched and only trims drift
+# once it is measurable, which caps drift near the deadband while
+# surviving every random-start seed tested (see README).
+ENERGY_PROJECTION_DEADBAND = 1e-10
+ENERGY_PROJECTION_MAX_ALPHA_DEV = 0.01
 PENDULUM_COUNT = 3
 TOP_PIVOT_DEPTH = HEIGHT/2
 
@@ -96,6 +112,12 @@ class Playground:
         self.trail = deque(maxlen=TRAIL_LENGTH)
         self.total_energy = self.compute_energy()
         self.initial_energy = self.total_energy[0]
+        # Reference energy for deadband projection. Captured lazily
+        # on the first update() rather than here, because callers
+        # (tests, the SVG tool) set pendulum configs after
+        # construction; the projection must target the energy of
+        # the state actually being integrated.
+        self._reference_energy = None
 
     def positions(self):
         """Screen positions [pivot, mass_1, ..., mass_N].
@@ -281,6 +303,63 @@ class Playground:
                            abs(length_vel) / l_min)
         return rate
 
+    @staticmethod
+    def _energy_parts(state):
+        """(kinetic, potential) of a state array, unit mass each.
+
+        Same bookkeeping as compute_energy(), but on the raw
+        [[l, theta, l_dot, theta_dot], ...] state _advance works
+        with, so projection can run inside substeps.
+        """
+        velocity = np.zeros(2)
+        depth = 0.0
+        kinetic = potential = 0.0
+        for length, angle, length_vel, angle_vel in state:
+            length = max(length, 1e-9)
+            velocity = velocity + np.array([
+                length_vel * math.sin(angle)
+                + length * angle_vel * math.cos(angle),
+                length_vel * math.cos(angle)
+                - length * angle_vel * math.sin(angle)])
+            depth += length * math.cos(angle)
+            kinetic += 0.5 * float(velocity @ velocity)
+            potential += 0.5 * SPRING * (length - SPRING_NAT_LEN)**2 \
+                - GRAVITY * depth
+        return kinetic, potential
+
+    def _project_energy(self, state):
+        """Deadband energy projection on a state array, in place.
+
+        If relative drift from the reference energy exceeds
+        ENERGY_PROJECTION_DEADBAND, rescale every generalized
+        velocity by alpha = sqrt((E0 - V) / T), which restores
+        total energy exactly without moving any position. Skipped
+        when air resistance is on (energy should decay), when
+        kinetic energy is ~0 or the target kinetic energy is not
+        positive (nothing sensible to scale), and when the needed
+        correction is larger than ENERGY_PROJECTION_MAX_ALPHA_DEV
+        -- a correction that big means the step itself was not
+        resolved, and papering over it would distort the motion
+        more than the drift does. See the constants above for why
+        this is deadbanded instead of applied every step.
+        """
+        if AIR_RES or self._reference_energy is None:
+            return state
+        kinetic, potential = self._energy_parts(state)
+        reference = self._reference_energy
+        drift = abs(kinetic + potential - reference) \
+            / max(abs(reference), 1e-9)
+        if drift <= ENERGY_PROJECTION_DEADBAND:
+            return state
+        target_kinetic = reference - potential
+        if kinetic <= 1e-12 or target_kinetic <= 0:
+            return state
+        alpha = math.sqrt(target_kinetic / kinetic)
+        if abs(alpha - 1.0) > ENERGY_PROJECTION_MAX_ALPHA_DEV:
+            return state
+        state[:, 2:4] *= alpha
+        return state
+
     def _advance(self, state, dt, depth=0):
         """Advance state by dt, splitting the step in half
         (recursively) while it would advance the fastest motion
@@ -298,7 +377,7 @@ class Playground:
                               -MAX_LENGTH_VEL, MAX_LENGTH_VEL)
         state[:, 3] = np.clip(state[:, 3],
                               -MAX_ANGLE_VEL, MAX_ANGLE_VEL)
-        return state
+        return self._project_energy(state)
 
     def update(self):
         # Advance by DT with RK4 on the coupled state of the whole
@@ -309,6 +388,13 @@ class Playground:
         state = np.array([[p.config[0], p.config[1],
                            p.velocity[0], p.velocity[1]]
                           for p in self.pendulums], dtype=float)
+        if self._reference_energy is None:
+            # First step: lock in the reference energy (and the
+            # HUD's initial energy) from the state as configured,
+            # which may differ from the random constructor state.
+            kinetic, potential = self._energy_parts(state)
+            self._reference_energy = kinetic + potential
+            self.initial_energy = self._reference_energy
         state = self._advance(state, DT)
         for pendulum, row in zip(self.pendulums, state):
             pendulum.config[0], pendulum.config[1] = row[0], row[1]

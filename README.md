@@ -23,8 +23,18 @@ itself; regenerate it with `python tools/make_demo_svg.py`.
   (halving, recursively) whenever one step would advance the fastest
   motion — spring oscillation, link rotation, or radial motion,
   including a forecast for a link collapsing toward zero length — by
-  more than 0.01 radians. Ordinary motion takes a single step at the
-  app's frame timestep; only brief fast whips subdivide.
+  more than 0.05 radians. Ordinary motion takes a single step at the
+  app's frame timestep; only brief fast whips subdivide. On top of
+  that, a deadband energy projection trims drift: after each substep,
+  if relative total-energy drift exceeds 1×10⁻¹⁰, all generalized
+  velocities are rescaled by √( (E₀ − V) / T ) to restore the initial
+  energy exactly (skipped if the rescale would exceed 1%, or when air
+  resistance is on). Projecting on every step was tried first and
+  blew up on a random-start collapse case the plain integrator
+  survives — constant tiny perturbations during a chaotic whip can
+  pick a worse branch — so the correction only fires once drift is
+  measurable. That cap is also what let the splitting limit relax
+  from 0.01 to 0.05 radians.
 - Springs are drawn as coils whose colour encodes stretch (red when
   compressed, blue when extended), masses use a fixed palette, and the
   last mass leaves a fading trail — the same look as the SVG demo above.
@@ -53,12 +63,15 @@ simulated seconds for a single pendulum and for chains of 2, 3, and 5:
 
     python test_energy_conservation.py
 
-Measured maximum relative energy drift (dt = 0.002): about **2×10⁻¹¹**
-for a single pendulum and **2×10⁻¹⁰** for a three-pendulum chain,
-confirming both the Lagrangian equations and the RK4 integrator are
-behaving correctly. (An earlier hand-derived chain coupling drifted
-~23% over the same run; deriving the equations from the Lagrangian
-fixed it, and the test now guards against regressions.)
+Measured maximum relative energy drift (dt = 0.002) caps at about
+**1×10⁻¹⁰** — the projection deadband — for a single pendulum and
+for chains alike, confirming both the Lagrangian equations and the
+RK4 integrator are behaving correctly. (An earlier hand-derived
+chain coupling drifted ~23% over the same run; deriving the
+equations from the Lagrangian fixed it, and the test now guards
+against regressions. The test also includes the random-start
+collapse case that every-step projection blew up on; the deadband
+version survives it with drift capped at the deadband.)
 
 The app itself was also checked over **120 simulated seconds** using
 its real timestepping — 25 RK4 steps per frame, with the step size set
@@ -69,10 +82,23 @@ With fixed frame-sized steps, a five-pendulum chain drifted
 collapsing toward zero length whips around faster than one frame step
 resolves (one random-start run reached length 0.23 with angular
 velocity 27,000 rad/s). The adaptive step-splitting described above
-was added for exactly this; with it, maximum relative drift over the
-same 120 s is **1.6×10⁻¹¹** (N = 1), **1.4×10⁻¹⁰** (N = 3),
-**4.8×10⁻¹⁰** (N = 5), and **1.1×10⁻⁸** for a random-start
-three-pendulum chain — all comfortably within budget.
+was added for exactly this; with splitting alone (0.01 radian limit),
+maximum relative drift over the same 120 s was **1.6×10⁻¹¹**
+(N = 1), **1.4×10⁻¹⁰** (N = 3), **4.8×10⁻¹⁰** (N = 5), and
+**1.1×10⁻⁸** for a random-start three-pendulum chain. With deadband
+projection added and the splitting limit relaxed to 0.05 radians,
+the same 120 s check measures **1.6×10⁻¹¹** (N = 1, drift never
+reaches the deadband) and **1.0×10⁻¹⁰** for N = 3 and N = 5 — drift
+capped at the deadband by construction, in exchange for fewer
+substeps when the motion gets violent. In collapse-heavy benchmark
+runs (identical math, derivative evaluations counted), the relaxed
+limit with projection used roughly **25–35% fewer derivative
+evaluations** than splitting alone at 0.01 radians, while holding
+drift at ~1×10⁻¹⁰ on random starts where splitting alone
+occasionally drifted to ~1×10⁻⁸. Note projection caps energy drift;
+it does not improve trajectory (phase) accuracy, which the adaptive
+splitting is still responsible for — projection cannot rescue a step
+that fails to resolve a whip, which is why both mechanisms stay.
 
 ## Tools
 

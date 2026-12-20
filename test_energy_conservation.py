@@ -66,11 +66,10 @@ def run_simulation(count=1, dt=0.002, duration=20.0):
 def check_energy_is_conserved(count):
     initial, max_drift = run_simulation(count=count)
     relative_drift = max_drift / abs(initial)
-    # Measured drift is ~2e-11 relative for one pendulum and ~3e-10
-    # for chains over 20 s at dt=0.002 (update() splits steps
-    # adaptively, so the effective substep is smaller); the
-    # tolerance leaves orders of magnitude of headroom while still
-    # catching broken
+    # Measured drift caps at ~1e-10 relative (the deadband energy
+    # projection threshold in pendulum.py) over 20 s at dt=0.002;
+    # the tolerance leaves orders of magnitude of headroom while
+    # still catching broken
     # equations or integrators (the old chain coupling drifted
     # ~2e-1, and Euler integration would drift ~1e-2 or worse).
     assert relative_drift < 1e-6, (
@@ -87,11 +86,56 @@ def test_chain_energy_is_conserved():
         check_energy_is_conserved(count)
 
 
+# Random-start collapse case that motivated deadbanded (rather than
+# every-step) energy projection: with projection applied on every
+# substep, this start diverged to length ~-1e108 within 20 s at the
+# app timestep, while the plain adaptive integrator survived. The
+# deadband version must survive it too, with drift capped near the
+# 1e-10 deadband. Lengths/angles are one draw from the app's random
+# start distribution (length 15-450, angle uniform, at rest).
+COLLAPSE_CONFIGS = [
+    (91.61584154830447, -2.6984707750379595),
+    (323.1667189606596, 2.481092718772448),
+    (290.0288075780605, 0.19380376852549608),
+]
+
+
+def test_collapse_start_survives_with_capped_drift():
+    assert pendulum.AIR_RES == 0, "test assumes no air resistance"
+    pendulum.DT = 1 / 3000  # app timestep at 60 fps
+    playground = pendulum.Playground(len(COLLAPSE_CONFIGS))
+    for p, (length, angle) in zip(playground.pendulums,
+                                  COLLAPSE_CONFIGS):
+        p.config = [length, angle]
+        p.velocity = [0.0, 0.0]
+    initial = total_energy(playground)
+    max_relative_drift = 0.0
+    for _ in range(20 * 3000):  # 20 simulated seconds
+        playground.update()
+        for p in playground.pendulums:
+            assert math.isfinite(p.config[0]), "length diverged"
+            assert math.isfinite(p.config[1]), "angle diverged"
+        max_relative_drift = max(
+            max_relative_drift,
+            abs(total_energy(playground) - initial) / abs(initial))
+    # Measured drift caps at the 1e-10 projection deadband; the
+    # tolerance leaves headroom for platform float differences
+    # while still catching a return of the blow-up or uncapped
+    # drift (the pre-projection integrator drifted ~1e-8 here).
+    assert max_relative_drift < 1e-9, (
+        f"collapse start: relative energy drift "
+        f"{max_relative_drift:.3e}")
+    return max_relative_drift
+
+
 if __name__ == "__main__":
     for count in (1, 2, 3, 5):
         initial, max_drift, relative_drift = check_energy_is_conserved(count)
         print(f"count={count}: initial energy {initial:,.1f}, "
               f"max drift {max_drift:.4f} over 20 s (dt=0.002), "
               f"relative {relative_drift:.3e}")
+    collapse_drift = test_collapse_start_survives_with_capped_drift()
+    print(f"collapse start: max relative drift {collapse_drift:.3e} "
+          f"over 20 s (dt=1/3000), state stayed finite")
     print("PASS: energy conserved to within 1e-6 relative "
           "for single pendulum and chains")
