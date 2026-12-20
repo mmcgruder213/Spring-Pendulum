@@ -40,7 +40,27 @@ TIME_SCALE = 0.02
 # collapse-heavy runs then need roughly a quarter to a third fewer
 # derivative evaluations.
 STEP_PHASE_LIMIT = 0.05
-MAX_SPLIT_DEPTH = 10  # smallest substep is DT / 2**MAX_SPLIT_DEPTH
+MAX_SPLIT_DEPTH = 14  # smallest substep is DT / 2**MAX_SPLIT_DEPTH
+# Feedforward collapse preview: feedback on energy error reacts too
+# late (by the time drift is measurable the whip is unresolved), so
+# instead forecast each link's closest approach and tighten the
+# phase limit *before* the burst. Per substep, the worst forecast
+# length -- linear shrink over FEEDFORWARD_HORIZON, or the
+# straight-line impact parameter b = |l**2 * theta_dot| / |v_rel|
+# for an approaching link -- scales the phase limit by
+# clamp(forecast / FEEDFORWARD_LENGTH, FEEDFORWARD_MIN_SCALE, 1):
+# the full 0.05 rad in ordinary motion, 0.01 rad when a collapse
+# to l <~ 10 is forecast. With the deeper splitting above (depth
+# 14, forecast floor 0.005 in _fastest_rate), this roughly halved
+# blow-ups on random N=5 starts vs the plain 0.05 limit
+# (12/160 -> 5/160 over 60 s) at ~18-20% more derivative
+# evaluations on collapse-heavy runs, and beat a fixed 0.01 limit
+# on both blow-up count and cost. Rare blow-ups remain: chaotic
+# branch sensitivity means no setting tested eliminated them
+# (see README "Validation").
+FEEDFORWARD_LENGTH = 50.0
+FEEDFORWARD_MIN_SCALE = 0.2
+FEEDFORWARD_HORIZON = 0.02  # seconds of linear shrink forecast
 # Deadband energy projection: after each RK4 substep, if relative
 # total-energy drift exceeds this deadband, rescale all generalized
 # velocities by alpha = sqrt((E0 - V) / T) to restore the reference
@@ -296,12 +316,40 @@ class Playground:
         for length, _angle, length_vel, angle_vel in state:
             rate = max(rate, abs(angle_vel),
                        abs(length_vel) / max(length, 1.0))
-            l_min = max(length + min(length_vel, 0.0) * dt, 0.05)
+            l_min = max(length + min(length_vel, 0.0) * dt, 0.005)
             if l_min < length:
                 rate = max(rate,
                            abs(angle_vel) * (length / l_min) ** 2,
                            abs(length_vel) / l_min)
         return rate
+
+    @staticmethod
+    def _feedforward_scale(state):
+        """Phase-limit scale from forecast closest approach.
+
+        For each link, forecast how close it gets to zero length:
+        linear shrink l + l_dot * FEEDFORWARD_HORIZON, and -- for
+        an approaching link -- the straight-line impact parameter
+        b = |l**2 * theta_dot| / |v_rel| (angular momentum over
+        relative speed), the distance of closest approach if the
+        relative motion continued straight. The worst (smallest)
+        forecast scales the phase limit down toward
+        FEEDFORWARD_MIN_SCALE, so splitting tightens ahead of a
+        collapse whip instead of reacting to its energy error.
+        """
+        worst = math.inf
+        for length, _angle, length_vel, angle_vel in state:
+            forecast = length + min(length_vel, 0.0) \
+                * FEEDFORWARD_HORIZON
+            if length_vel < 0:
+                rel_speed = math.hypot(length_vel,
+                                       length * angle_vel)
+                if rel_speed > 1e-9:
+                    impact = abs(length**2 * angle_vel) / rel_speed
+                    forecast = min(forecast, impact)
+            worst = min(worst, forecast)
+        return min(1.0, max(FEEDFORWARD_MIN_SCALE,
+                            worst / FEEDFORWARD_LENGTH))
 
     @staticmethod
     def _energy_parts(state):
@@ -363,9 +411,12 @@ class Playground:
     def _advance(self, state, dt, depth=0):
         """Advance state by dt, splitting the step in half
         (recursively) while it would advance the fastest motion
-        by more than STEP_PHASE_LIMIT radians."""
+        by more than the effective phase limit: STEP_PHASE_LIMIT
+        scaled down by the feedforward collapse preview when a
+        link is forecast to whip around a near-zero length."""
         if depth < MAX_SPLIT_DEPTH \
-                and dt * self._fastest_rate(state, dt) > STEP_PHASE_LIMIT:
+                and dt * self._fastest_rate(state, dt) \
+                > STEP_PHASE_LIMIT * self._feedforward_scale(state):
             state = self._advance(state, dt / 2, depth + 1)
             return self._advance(state, dt / 2, depth + 1)
         k1 = dt * self.derivatives(state)

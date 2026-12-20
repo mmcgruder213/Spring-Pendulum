@@ -24,7 +24,16 @@ itself; regenerate it with `python tools/make_demo_svg.py`.
   motion — spring oscillation, link rotation, or radial motion,
   including a forecast for a link collapsing toward zero length — by
   more than 0.05 radians. Ordinary motion takes a single step at the
-  app's frame timestep; only brief fast whips subdivide. On top of
+  app's frame timestep; only brief fast whips subdivide. A
+  feedforward collapse preview tightens that limit ahead of a whip:
+  each substep forecasts every link's closest approach (linear
+  shrink over 0.02 s, or the straight-line impact parameter
+  |ℓ²θ̇| / |v_rel| for an approaching link) and scales the limit
+  down toward 0.01 radians when a collapse to ℓ ≲ 10 is forecast,
+  with splitting allowed 14 levels deep. Feedback on energy error
+  was tried instead and made blow-ups worse — by the time drift is
+  measurable the whip is already unresolved — so the preview acts
+  before the burst. On top of
   that, a deadband energy projection trims drift: after each substep,
   if relative total-energy drift exceeds 1×10⁻¹⁰, all generalized
   velocities are rescaled by √( (E₀ − V) / T ) to restore the initial
@@ -95,7 +104,19 @@ runs (identical math, derivative evaluations counted), the relaxed
 limit with projection used roughly **25–35% fewer derivative
 evaluations** than splitting alone at 0.01 radians, while holding
 drift at ~1×10⁻¹⁰ on random starts where splitting alone
-occasionally drifted to ~1×10⁻⁸. Note projection caps energy drift;
+occasionally drifted to ~1×10⁻⁸. Rare random N = 5 starts still
+blew up entirely at the 0.05 limit, though — 12 of 160 starts over
+60 simulated seconds in a benchmark harness with identical math.
+Adding the feedforward collapse preview and deeper splitting
+(depth 14, forecast floor 0.005) roughly halved that to **5 of
+160**, at ~18–20% more derivative evaluations on collapse-heavy
+runs and ~0 extra cost on the 120 s checks above (drift still
+capped at 1.0×10⁻¹⁰ for N = 3 and N = 5). That beat a fixed
+0.01 radian limit on both blow-up count (6 of 160) and cost
+(~40% more evaluations). It does not eliminate blow-ups: chaotic
+branch sensitivity means individual starts can still fail, and the
+test suite includes one previously blowing-up start that now
+survives with drift capped at the deadband. Note projection caps energy drift;
 it does not improve trajectory (phase) accuracy, which the adaptive
 splitting is still responsible for — projection cannot rescue a step
 that fails to resolve a whip, which is why both mechanisms stay.

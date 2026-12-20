@@ -128,6 +128,69 @@ def test_collapse_start_survives_with_capped_drift():
     return max_relative_drift
 
 
+# Feedforward collapse preview: the phase-limit scale must stay 1
+# in ordinary motion and tighten to the 0.2 floor (0.05 -> 0.01 rad)
+# when a link is forecast to collapse, via either the linear-shrink
+# forecast or the impact parameter.
+def test_feedforward_scale_tightens_before_collapse():
+    import numpy as np
+    scale = pendulum.Playground._feedforward_scale
+    # Long link, no approach: no tightening.
+    assert scale(np.array([[200.0, 0.0, 0.0, 0.0]])) == 1.0
+    # Shrinking fast: forecast 100 - 5000*0.02 = 0 -> floor.
+    assert scale(np.array([[100.0, 0.0, -5000.0, 0.0]])) == \
+        pendulum.FEEDFORWARD_MIN_SCALE
+    # Approaching with small impact parameter b = l^2*av/|v_rel|
+    # = 100^2*0.1/1000 = 1 -> floor, even though linear shrink
+    # alone forecasts 100 - 1000*0.02 = 80 (scale 1).
+    assert scale(np.array([[100.0, 0.0, -1000.0, 0.1]])) == \
+        pendulum.FEEDFORWARD_MIN_SCALE
+    # Already-short link tightens even while receding: the whip
+    # risk is present until it has actually lengthened.
+    assert scale(np.array([[5.0, 0.0, 1000.0, 0.0]])) == \
+        pendulum.FEEDFORWARD_MIN_SCALE
+
+
+# Random N=5 start that blew up under the plain 0.05 phase limit
+# (drift 3.4 within 15 s in the benchmark harness) and survives
+# with feedforward preview + deep splits, drift capped at the
+# projection deadband. One of five such starts in seeds 1-80;
+# feedforward+deep roughly halved blow-ups over 160 seeds
+# (12 -> 5) but did not eliminate them -- see README. Configs are
+# that seed's draw from the app random-start distribution.
+FEEDFORWARD_CONFIGS = [
+    (403.7364230360382, -1.3082684383281247),
+    (39.21438174934707, 0.8317264057838338),
+    (435.5826137016029, 0.9632520932039474),
+    (55.943215059249425, -2.5999492275506677),
+    (123.34842270379059, -2.9495502601462285),
+]
+
+
+def test_feedforward_start_survives_with_capped_drift():
+    assert pendulum.AIR_RES == 0, "test assumes no air resistance"
+    pendulum.DT = 0.000333333333333  # benchmark harness timestep
+    playground = pendulum.Playground(len(FEEDFORWARD_CONFIGS))
+    for p, (length, angle) in zip(playground.pendulums,
+                                  FEEDFORWARD_CONFIGS):
+        p.config = [length, angle]
+        p.velocity = [0.0, 0.0]
+    initial = total_energy(playground)
+    max_relative_drift = 0.0
+    for _ in range(int(20 / pendulum.DT)):  # 20 simulated seconds
+        playground.update()
+        for p in playground.pendulums:
+            assert math.isfinite(p.config[0]), "length diverged"
+            assert math.isfinite(p.config[1]), "angle diverged"
+        max_relative_drift = max(
+            max_relative_drift,
+            abs(total_energy(playground) - initial) / abs(initial))
+    assert max_relative_drift < 1e-9, (
+        f"feedforward start: relative energy drift "
+        f"{max_relative_drift:.3e}")
+    return max_relative_drift
+
+
 if __name__ == "__main__":
     for count in (1, 2, 3, 5):
         initial, max_drift, relative_drift = check_energy_is_conserved(count)
@@ -137,5 +200,11 @@ if __name__ == "__main__":
     collapse_drift = test_collapse_start_survives_with_capped_drift()
     print(f"collapse start: max relative drift {collapse_drift:.3e} "
           f"over 20 s (dt=1/3000), state stayed finite")
+    test_feedforward_scale_tightens_before_collapse()
+    print("feedforward scale: tightens to floor before collapse, "
+          "1.0 in ordinary motion")
+    ff_drift = test_feedforward_start_survives_with_capped_drift()
+    print(f"feedforward start: max relative drift {ff_drift:.3e} "
+          f"over 20 s, state stayed finite")
     print("PASS: energy conserved to within 1e-6 relative "
           "for single pendulum and chains")
