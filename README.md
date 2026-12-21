@@ -4,7 +4,7 @@
 
 ![Chaotic neon trails weaving](assets/spring-pendulum-trails.gif)
 
-![Demo: a chain of coupled spring pendulums leaving neon trails](assets/demo.svg)
+![Demo: a chain of coupled spring pendulums leaving neon trails](assets/demo.gif)
 
 An interactive chain of coupled spring pendulums that draws itself. Fling a mass and watch five neon trails weave, cross, and brighten where they overlap — then press `P` to hide the pendulum entirely and let the trails become pure generative art. Six vibrant colour palettes (`C` to cycle), per-mass trail toggles, and a clean trails-only view make it as much a toy to play with as a simulation to inspect. Python/Pygame, with a faithful web port.
 
@@ -14,7 +14,7 @@ An interactive chain of coupled spring pendulums that draws itself. Fling a mass
 
 Keywords: generative art · interactive simulation · chaos · spring pendulum · physics simulation · numerical methods · RK4 · pygame
 
-The demo above is a SMIL-animated SVG generated from the simulation itself; regenerate it with `python tools/make_demo_svg.py`.
+The demo above is a synchronized-animated GIF generated from the simulation itself.
 
 ## Physics
 
