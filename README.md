@@ -97,13 +97,14 @@ N = 5 starts blew up entirely — 12 of 160 starts over 60 simulated
 seconds with adaptive splitting at a 0.05 radian phase limit, 6 of
 160 at a fixed 0.01 limit, 5 of 160 with feedforward collapse
 preview plus deeper splitting (benchmark harness, identical math).
-Cartesian RK4 with deadband projection blew up on **0 of 320**
-random N = 5 starts over 60 s (the same 160 seeds plus 160 fresh
-ones), at 720k fixed derivative evaluations per run vs ~836k
-average for the polar feedforward scheme, with drift capped at
+Cartesian RK4 with deadband projection blew up on **0 of 1320**
+random N = 5 starts over 60 s (the same 160 seeds, 160 fresh
+ones, then 1000 more fresh seeds), at 720k fixed derivative
+evaluations per run vs ~836k average for the polar feedforward
+scheme, with drift capped at
 1.0×10⁻¹⁰ and minimum link length seen 0.0007. Margins in the same
 harness: 0/80 blow-ups at 8× the app timestep, 0/40 over 300 s,
-0/40 each for N = 1–4 over 120 s. "0/320" is empirical, not a
+0/40 each for N = 1–4 over 120 s. "0/1320" is empirical, not a
 proof — the bounded-acceleration argument shows errors cannot
 explode in one step the way polar errors do, and the margins are
 wide, but a pathological start could still accumulate drift faster
