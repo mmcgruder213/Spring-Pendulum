@@ -255,6 +255,18 @@ def test_pendulum_visibility_toggle_and_pause_override():
         pendulum.show_pendulum = original
 
 
+def test_debug_overlay_toggle_defaults_on():
+    """D toggle hides the HUD; it defaults on (drift proof first)."""
+    original = pendulum.show_debug
+    try:
+        pendulum.show_debug = True
+        assert pendulum.debug_visible()
+        pendulum.show_debug = False
+        assert not pendulum.debug_visible()
+    finally:
+        pendulum.show_debug = original
+
+
 def test_pause_hides_trails_and_palettes_cycle():
     """Pause hides trails; C cycles six distinct-colour palettes."""
     assert pendulum.trails_visible(paused=False)
@@ -324,6 +336,7 @@ if __name__ == "__main__":
     print("pendulum visibility: P toggle + pause override OK")
     test_per_mass_trail_toggles()
     print("per-mass trails: Shift+1-5 / T toggles OK")
+    test_debug_overlay_toggle_defaults_on()
     test_pause_hides_trails_and_palettes_cycle()
     print("pause hides trails + six palettes (C) OK")
     print("PASS: energy conserved to within 1e-6 relative "

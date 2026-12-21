@@ -90,6 +90,18 @@ def pendulum_visible(paused=False):
     return show_pendulum or paused
 
 
+# Debug/HUD overlay visibility (toggle with D, matching the web
+# version): on by default so the energy/drift readout shows on
+# arrival; hiding it leaves a clean trails-only view. Unlike the
+# pendulum, pause does not force it back on.
+show_debug = True
+
+
+def debug_visible():
+    """Effective visibility of the debug/HUD overlay."""
+    return show_debug
+
+
 def trails_visible(paused=False):
     """Trails hide while paused (clean adjustment view, web parity).
 
@@ -510,7 +522,7 @@ class Playground:
         return [kinetic + spring + gravity, kinetic, spring, gravity]
 
     def draw_hud(self, screen, paused=False):
-        if font is None:
+        if font is None or not debug_visible():
             return
         total, kinetic, spring, gravity = self.total_energy
         drift = abs(total - self.initial_energy) \
@@ -527,13 +539,13 @@ class Playground:
             screen.blit(font.render(text, True, color),
                         (18, 16 + i * 20))
         hint = ("1-5 chain · Shift+1-5 trails · T all trails · "
-                "C palette · Space pause · P pendulum · R reset · Esc quit")
+                "C palette · Space pause · P pendulum · D debug · R reset · Esc quit")
         surface = font.render(hint, True, HUD_DIM_COLOR)
         screen.blit(surface, (18, HEIGHT - 30))
 
 def main():
     global WIDTH, HEIGHT, screen, clock, font, \
-        show_pendulum, DT, TOP_PIVOT_DEPTH
+        show_pendulum, show_debug, DT, TOP_PIVOT_DEPTH
     pygame.init()
     info = pygame.display.Info()
     WIDTH = info.current_w
@@ -558,6 +570,8 @@ def main():
                     paused = not paused
                 elif event.key == pygame.K_p:
                     show_pendulum = not show_pendulum
+                elif event.key == pygame.K_d:
+                    show_debug = not show_debug
                 elif event.key == pygame.K_c:
                     cycle_palette()
                 elif event.key == pygame.K_t:

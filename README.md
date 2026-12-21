@@ -53,7 +53,8 @@ itself; regenerate it with `python tools/make_demo_svg.py`.
   six vibrant palettes, leaving a fading trail in that colour — the
   same look as the web version and the SVG demo above.
   The view auto-scales so the whole chain stays on screen, and a small
-  HUD shows the energy breakdown and drift.
+  HUD shows the energy breakdown and drift (toggle it with `D`
+  for a clean trails-only view).
 
 ## Running
 
@@ -66,8 +67,9 @@ system is always shown and the trails hidden while paused, for
 inspection and adjustments; resuming restores the trails), `P` toggles
 whether the pendulum system itself is drawn — hide it to watch the
 trails draw alone, matching the web version — `Shift`+`1`–`5` toggles
-an individual mass's trail, `T` (or clicking) toggles all trails, `C`
-cycles the six colour palettes (Neon, Spectrum, Sunset, Aurora,
+an individual mass's trail, `T` (or clicking) toggles all trails,
+`D` toggles the debug/HUD overlay (on by default, so the
+energy/drift readout shows on arrival), `C` cycles the six colour palettes (Neon, Spectrum, Sunset, Aurora,
 Ultraviolet, Candy), `R` resets with new random initial conditions,
 and `Esc` quits.
 Key parameters (gravity, spring constant, natural length, pendulum
