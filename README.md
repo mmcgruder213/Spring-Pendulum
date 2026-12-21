@@ -2,6 +2,8 @@
 
 **▶ [Try it live in your browser](https://muse.ai/s/spring-pendulum-xju7hxixdxfx0xznl/R3ppx2nYFoHspu35PN9oTqGZ5GHL3UBwqN0ZfDn4fxw)** — no install.
 
+![Chaotic neon trails weaving](assets/spring-pendulum-trails.gif)
+
 ![Demo: a chain of coupled spring pendulums leaving neon trails](assets/demo.svg)
 
 An interactive chain of coupled spring pendulums that draws itself. Fling a mass and watch five neon trails weave, cross, and brighten where they overlap — then press `P` to hide the pendulum entirely and let the trails become pure generative art. Six vibrant colour palettes (`C` to cycle), per-mass trail toggles, and a clean trails-only view make it as much a toy to play with as a simulation to inspect. Python/Pygame, with a faithful web port.
