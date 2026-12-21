@@ -79,7 +79,7 @@ and `Esc` quits.
 Key parameters (gravity, spring constant, natural length, pendulum
 count, time scale) are constants at the top of `pendulum.py`.
 
-[`benchmarks.md`](benchmarks.md) collects the performance benchmarks behind the integrator — recorded blow-up sweeps, cost and drift charts, robustness margins, and how to reproduce them. `physics.ipynb` contains earlier supporting notebook work.
+[`benchmarks.md`](benchmarks.md) collects the performance benchmarks behind the integrator — recorded blow-up sweeps, cost and drift charts, robustness margins, and how to reproduce them.
 
 ## Validation
 
