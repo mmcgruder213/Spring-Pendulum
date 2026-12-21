@@ -134,7 +134,7 @@ def test_collapse_start_survives_with_capped_drift():
 # 0.05 phase limit (drift 3.4 within 15 s in the benchmark harness).
 # Feedforward preview + deep splits saved this seed but still blew
 # up on 5/160 random starts; Cartesian coordinates blew up on
-# 0/320. Configs are that seed's draw from the app random-start
+# 0/1320. Configs are that seed's draw from the app random-start
 # distribution.
 FORMER_BLOWUP_CONFIGS = [
     (403.7364230360382, -1.3082684383281247),
@@ -206,7 +206,7 @@ def test_120s_drift_capped_at_app_timestep():
 def test_random_n5_starts_survive():
     """Random-start regression subset (app distribution).
 
-    The full 0/320 blow-up result is from the benchmark harness
+    The full 0/1320 blow-up result is from the benchmark harness
     with identical math (see README); this keeps a feasible
     subset in the Python suite: 8 seeds x 20 s at app timestep,
     drift capped, state finite and bounded.
@@ -239,6 +239,45 @@ def test_random_n5_starts_survive():
     return worst
 
 
+def test_pendulum_visibility_toggle_and_pause_override():
+    """P toggle hides the system; pause always shows it."""
+    original = pendulum.show_pendulum
+    try:
+        pendulum.show_pendulum = True
+        assert pendulum.pendulum_visible(paused=False)
+        assert pendulum.pendulum_visible(paused=True)
+        pendulum.show_pendulum = False
+        assert not pendulum.pendulum_visible(paused=False)
+        # Pausing overrides the toggle so the system can be
+        # inspected/adjusted; resuming re-hides it.
+        assert pendulum.pendulum_visible(paused=True)
+    finally:
+        pendulum.show_pendulum = original
+
+
+def test_per_mass_trail_toggles():
+    """Shift+1-5 toggles one trail; T toggles all (web parity)."""
+    original = list(pendulum.show_trails)
+    try:
+        for i in range(5):
+            pendulum.show_trails[i] = True
+        assert pendulum.toggle_trail(2) is False
+        assert pendulum.show_trails == [True, True, False, True, True]
+        # T turns all on unless all were already on.
+        assert pendulum.toggle_all_trails() is True
+        assert all(pendulum.show_trails)
+        assert pendulum.toggle_all_trails() is False
+        assert not any(pendulum.show_trails)
+        # Each mass records its own trail points.
+        playground = pendulum.Playground(3)
+        playground.update_trail()
+        assert [len(t) for t in playground.trails] == [1, 1, 1]
+        playground.clear_trails()
+        assert [len(t) for t in playground.trails] == [0, 0, 0]
+    finally:
+        pendulum.show_trails[:] = original
+
+
 if __name__ == "__main__":
     for count in (1, 2, 3, 5):
         initial, max_drift, relative_drift = check_energy_is_conserved(count)
@@ -258,5 +297,9 @@ if __name__ == "__main__":
     worst_random = test_random_n5_starts_survive()
     print(f"random N=5 starts (8 seeds x 20 s): worst relative "
           f"drift {worst_random:.3e}, all finite")
+    test_pendulum_visibility_toggle_and_pause_override()
+    print("pendulum visibility: P toggle + pause override OK")
+    test_per_mass_trail_toggles()
+    print("per-mass trails: Shift+1-5 / T toggles OK")
     print("PASS: energy conserved to within 1e-6 relative "
           "for single pendulum and chains")

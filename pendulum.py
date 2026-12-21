@@ -41,7 +41,7 @@ TIME_SCALE = 0.02
 # approaching SPRING*SPRING_NAT_LEN, direction rotating quickly as
 # the mass passes its pivot, nothing diverging. Plain fixed-step
 # RK4 at the app timestep therefore needs no splitting, preview,
-# or clipping (see README "Validation": 0/320 random N=5 starts).
+# or clipping (see README "Validation": 0/1320 random N=5 starts).
 #
 # Deadband energy projection: after each RK4 step, if relative
 # total-energy drift exceeds this deadband, rescale all velocities
@@ -58,9 +58,36 @@ ENERGY_PROJECTION_MAX_ALPHA_DEV = 0.01
 PENDULUM_COUNT = 3
 TOP_PIVOT_DEPTH = HEIGHT/2
 
-# Fading trail behind the last mass (toggle with a mouse click).
-show_trail = True
+# Fading trail behind each mass, in its colour (all on by
+# default, matching the web version). Shift+1-5 toggles one
+# mass's trail; T or a mouse click toggles all of them.
+show_trails = [True] * 5
 TRAIL_LENGTH = 140  # points kept; alpha ramps up toward the mass
+
+
+def toggle_trail(index):
+    """Toggle mass `index`'s trail; returns its new visibility."""
+    show_trails[index] = not show_trails[index]
+    return show_trails[index]
+
+
+def toggle_all_trails():
+    """Toggle every trail together (all on unless all were on)."""
+    target = not all(show_trails)
+    for i in range(len(show_trails)):
+        show_trails[i] = target
+    return target
+
+# Pendulum system visibility (toggle with P, matching the web
+# version): hiding it leaves the trail drawing alone. Pausing
+# always shows the system so it can be inspected/adjusted;
+# resuming returns to this toggle's setting.
+show_pendulum = True
+
+
+def pendulum_visible(paused=False):
+    """Effective visibility: the P toggle, overridden by pause."""
+    return show_pendulum or paused
 
 #Color paraemters
 class _Color(tuple):
@@ -111,7 +138,8 @@ class Playground:
     def __init__(self, count):
         self.count = count
         self.pendulums = [Pendulum() for _ in range(count)]
-        self.trail = deque(maxlen=TRAIL_LENGTH)
+        self.trails = [deque(maxlen=TRAIL_LENGTH)
+                       for _ in range(count)]
         self._state = None
         self._polar_snapshot = None
         self.total_energy = self.compute_energy()
@@ -154,16 +182,23 @@ class Playground:
         return points
 
     def update_trail(self):
-        point = self.positions()[-1]
-        if not self.trail or math.dist(point, self.trail[-1]) > 2:
-            self.trail.append(point)
+        for trail, point in zip(self.trails, self.positions()[1:]):
+            if not trail or math.dist(point, trail[-1]) > 2:
+                trail.append(point)
 
-    def draw(self, screen):
+    def clear_trails(self):
+        for trail in self.trails:
+            trail.clear()
+
+    def draw(self, screen, paused=False):
         points = self.positions()
         scale = min(WIDTH, HEIGHT)
         mass_radius = max(10, min(18, round(scale * 0.02)))
-        if show_trail:
-            self._draw_trail(screen)
+        for i in range(self.count):
+            if show_trails[i]:
+                self._draw_trail(screen, i)
+        if not pendulum_visible(paused):
+            return
         for i, pendulum in enumerate(self.pendulums):
             self._draw_coil(screen, points[i], points[i + 1],
                             pendulum.get_spring_color())
@@ -175,13 +210,13 @@ class Playground:
             rim = _blend(color, BACKGROUND_COLOR, 0.55)
             pygame.draw.circle(screen, rim, point, mass_radius, 1)
 
-    def _draw_trail(self, screen):
-        # Segments fade in toward the mass, in the last mass's colour
+    def _draw_trail(self, screen, index):
+        # Segments fade in toward the mass, in that mass's colour
         # (pre-blended against the background, like the SVG opacities).
-        points = list(self.trail)
+        points = list(self.trails[index])
         if len(points) < 2:
             return
-        color = MASS_COLORS[(self.count - 1) % len(MASS_COLORS)]
+        color = MASS_COLORS[index % len(MASS_COLORS)]
         for i in range(1, len(points)):
             frac = i / (len(points) - 1)
             alpha = 0.75 * frac ** 1.5
@@ -424,14 +459,15 @@ class Playground:
                 gravity += -GRAVITY * depth
         return [kinetic + spring + gravity, kinetic, spring, gravity]
 
-    def draw_hud(self, screen):
+    def draw_hud(self, screen, paused=False):
         if font is None:
             return
         total, kinetic, spring, gravity = self.total_energy
         drift = abs(total - self.initial_energy) \
             / max(abs(self.initial_energy), 1e-9)
         lines = [
-            (f"spring pendulum   N = {self.count}", HUD_COLOR),
+            (f"spring pendulum   N = {self.count}"
+             + ("   PAUSED" if paused else ""), HUD_COLOR),
             (f"E {total:,.0f}   KE {kinetic:,.0f}   "
              f"spring {spring:,.0f}   grav {gravity:,.0f}", HUD_COLOR),
             (f"energy drift {drift:.1e}", HUD_DIM_COLOR),
@@ -439,12 +475,14 @@ class Playground:
         for i, (text, color) in enumerate(lines):
             screen.blit(font.render(text, True, color),
                         (18, 16 + i * 20))
-        hint = "1-5 chain length · R reset · click trail · Esc quit"
+        hint = ("1-5 chain · Shift+1-5 trails · T all trails · "
+                "Space pause · P pendulum · R reset · Esc quit")
         surface = font.render(hint, True, HUD_DIM_COLOR)
         screen.blit(surface, (18, HEIGHT - 30))
 
 def main():
-    global WIDTH, HEIGHT, screen, clock, font, show_trail, DT, TOP_PIVOT_DEPTH
+    global WIDTH, HEIGHT, screen, clock, font, \
+        show_pendulum, DT, TOP_PIVOT_DEPTH
     pygame.init()
     info = pygame.display.Info()
     WIDTH = info.current_w
@@ -456,6 +494,7 @@ def main():
     font = pygame.font.SysFont("monospace", 15)
 
     playground = Playground(PENDULUM_COUNT)
+    paused = False
     running = True
     while running:
         for event in pygame.event.get():
@@ -464,19 +503,33 @@ def main():
             elif event.type == pygame.KEYDOWN:
                 if event.key in (pygame.K_ESCAPE, pygame.K_q):
                     running = False
+                elif event.key == pygame.K_SPACE:
+                    paused = not paused
+                elif event.key == pygame.K_p:
+                    show_pendulum = not show_pendulum
+                elif event.key == pygame.K_t:
+                    if not toggle_all_trails():
+                        playground.clear_trails()
                 elif event.key == pygame.K_r:
                     playground = Playground(playground.count)
                 elif pygame.K_1 <= event.key <= pygame.K_5:
-                    playground = Playground(event.key - pygame.K_0)
+                    index = event.key - pygame.K_1
+                    if event.mod & pygame.KMOD_SHIFT:
+                        if index < playground.count \
+                                and not toggle_trail(index):
+                            playground.trails[index].clear()
+                    else:
+                        playground = Playground(index + 1)
             elif event.type == pygame.MOUSEBUTTONDOWN:
-                show_trail = not show_trail
-                playground.trail.clear()
+                if not toggle_all_trails():
+                    playground.clear_trails()
         screen.fill(BACKGROUND_COLOR)
-        playground.draw(screen)
-        playground.draw_hud(screen)
-        for _ in range(25):
-            playground.update()
-        playground.update_trail()
+        playground.draw(screen, paused=paused)
+        playground.draw_hud(screen, paused=paused)
+        if not paused:
+            for _ in range(25):
+                playground.update()
+            playground.update_trail()
         DT = clock.tick(2000) * TIME_SCALE / 1000
         # flip() the display to put your work on screen
         pygame.display.flip()
