@@ -255,6 +255,29 @@ def test_pendulum_visibility_toggle_and_pause_override():
         pendulum.show_pendulum = original
 
 
+def test_pause_hides_trails_and_palettes_cycle():
+    """Pause hides trails; C cycles six distinct-colour palettes."""
+    assert pendulum.trails_visible(paused=False)
+    assert not pendulum.trails_visible(paused=True)
+    original = pendulum.palette_index
+    try:
+        pendulum.palette_index = 0
+        assert pendulum.PALETTES[0][0] == "Neon"
+        names = [pendulum.cycle_palette()
+                 for _ in range(len(pendulum.PALETTES))]
+        assert names[-1] == "Neon"  # full cycle wraps to default
+        assert len(set(names)) == len(pendulum.PALETTES)
+        for _, colors in pendulum.PALETTES:
+            assert len(colors) == 5
+            assert len(set(colors)) == 5  # 5-chain never repeats
+        # Spring colour stops: violet at natural length.
+        probe = pendulum.Pendulum()
+        probe.config[0] = pendulum.SPRING_NAT_LEN
+        assert tuple(probe.get_spring_color()) == (139, 61, 255)
+    finally:
+        pendulum.palette_index = original
+
+
 def test_per_mass_trail_toggles():
     """Shift+1-5 toggles one trail; T toggles all (web parity)."""
     original = list(pendulum.show_trails)
@@ -301,5 +324,7 @@ if __name__ == "__main__":
     print("pendulum visibility: P toggle + pause override OK")
     test_per_mass_trail_toggles()
     print("per-mass trails: Shift+1-5 / T toggles OK")
+    test_pause_hides_trails_and_palettes_cycle()
+    print("pause hides trails + six palettes (C) OK")
     print("PASS: energy conserved to within 1e-6 relative "
           "for single pendulum and chains")

@@ -1,6 +1,6 @@
 # Spring pendulum simulation: Cartesian physics, pygame rendering
 # styled after assets/demo.svg (dark background, stretch-coloured
-# coil springs, fixed mass palette, fading trail).
+# coil springs, vibrant colour palettes, fading trails).
 try:
     import pygame
 except ImportError:  # headless use (tests/SVG): physics needs no pygame
@@ -89,6 +89,15 @@ def pendulum_visible(paused=False):
     """Effective visibility: the P toggle, overridden by pause."""
     return show_pendulum or paused
 
+
+def trails_visible(paused=False):
+    """Trails hide while paused (clean adjustment view, web parity).
+
+    Trail data is preserved, so resuming restores each trail
+    exactly as its toggle left it.
+    """
+    return not paused
+
 #Color paraemters
 class _Color(tuple):
     """Minimal stand-in for pygame.Color when pygame is unavailable."""
@@ -99,14 +108,46 @@ class _Color(tuple):
         return _Color(*(int(a + (b - a) * weight) for a, b in zip(self, other)))
 
 _ColorClass = pygame.Color if pygame is not None else _Color
-# Palette shared with assets/demo.svg / tools/make_demo_svg.py.
-RED = _ColorClass(255, 0, 0)            # spring compressed
-BLUE = _ColorClass(90, 140, 255)        # spring extended
+# Vibrant palettes shared with the web version (C cycles); every
+# mass gets its own colour, so a 5-chain never repeats. Neon is
+# the default and matches assets/demo.svg / tools/make_demo_svg.py.
+PALETTES = [
+    ("Neon", [(255, 214, 10), (0, 245, 160), (255, 46, 136),
+              (0, 194, 255), (181, 55, 242)]),
+    ("Spectrum", [(255, 51, 85), (255, 145, 0), (255, 234, 0),
+                  (0, 230, 118), (41, 121, 255)]),
+    ("Sunset", [(255, 195, 0), (255, 133, 0), (255, 61, 104),
+                (229, 56, 136), (123, 47, 247)]),
+    ("Aurora", [(0, 245, 212), (0, 187, 249), (67, 97, 238),
+                (155, 93, 229), (241, 91, 181)]),
+    ("Ultraviolet", [(247, 37, 133), (181, 23, 158), (114, 9, 183),
+                     (67, 97, 238), (76, 201, 240)]),
+    ("Candy", [(255, 112, 166), (255, 151, 112), (255, 214, 112),
+               (112, 214, 255), (199, 125, 255)]),
+]
+palette_index = 0
+
+
+def cycle_palette():
+    """Advance to the next palette (C key); returns its name."""
+    global palette_index
+    palette_index = (palette_index + 1) % len(PALETTES)
+    return PALETTES[palette_index][0]
+
+
+def mass_color(index):
+    """Colour of mass `index` in the current palette."""
+    colors = PALETTES[palette_index][1]
+    return colors[index % len(colors)]
+
+
+# Spring stretch colours: hot pink-red compressed, violet at
+# natural length, electric cyan extended (web parity).
+SPRING_COMPRESSED = _ColorClass(255, 45, 85)
+SPRING_NEUTRAL = _ColorClass(139, 61, 255)
+SPRING_EXTENDED = _ColorClass(0, 207, 255)
 BACKGROUND_COLOR = _ColorClass(10, 5, 20)   # #0a0514
-PIVOT_COLOR = (232, 232, 240)           # #e8e8f0
-MASS_COLORS = [(255, 209, 102),         # #ffd166
-               (6, 214, 160),           # #06d6a0
-               (239, 71, 111)]          # #ef476f
+PIVOT_COLOR = (244, 242, 255)          # #f4f2ff
 HUD_COLOR = (168, 162, 190)
 HUD_DIM_COLOR = (110, 104, 135)
 GRAD_SCALE = .08
@@ -125,8 +166,12 @@ class Pendulum:
         self.velocity = [0.0, 0.0] #Length, angle (all pendulums start at rest)
 
     def get_spring_color(self):
+        # Sigmoid of stretch through three stops, so the midpoint
+        # glows violet instead of muddying (web parity).
         weight = 1 / (1 + math.exp(-GRAD_SCALE * (self.get_length() - SPRING_NAT_LEN)))
-        return RED.lerp(BLUE, weight)
+        if weight < 0.5:
+            return SPRING_COMPRESSED.lerp(SPRING_NEUTRAL, weight * 2)
+        return SPRING_NEUTRAL.lerp(SPRING_EXTENDED, weight * 2 - 1)
     
     def get_length(self):
         return max(self.config[0], 1e-9)
@@ -194,9 +239,10 @@ class Playground:
         points = self.positions()
         scale = min(WIDTH, HEIGHT)
         mass_radius = max(10, min(18, round(scale * 0.02)))
-        for i in range(self.count):
-            if show_trails[i]:
-                self._draw_trail(screen, i)
+        if trails_visible(paused):
+            for i in range(self.count):
+                if show_trails[i]:
+                    self._draw_trail(screen, i)
         if not pendulum_visible(paused):
             return
         for i, pendulum in enumerate(self.pendulums):
@@ -205,10 +251,14 @@ class Playground:
         # Pivot marker, then masses on top of the springs.
         pygame.draw.circle(screen, PIVOT_COLOR, points[0], 4)
         for i, point in enumerate(points[1:]):
-            color = MASS_COLORS[i % len(MASS_COLORS)]
+            color = mass_color(i)
+            # Soft halo, saturated body, bright core (web glow).
+            pygame.draw.circle(screen, _blend(color, BACKGROUND_COLOR, 0.25),
+                               point, round(mass_radius * 1.7))
             pygame.draw.circle(screen, color, point, mass_radius)
-            rim = _blend(color, BACKGROUND_COLOR, 0.55)
-            pygame.draw.circle(screen, rim, point, mass_radius, 1)
+            core = _blend(color, (255, 255, 255), 0.55)
+            pygame.draw.circle(screen, core, point,
+                               max(3, round(mass_radius * 0.45)))
 
     def _draw_trail(self, screen, index):
         # Segments fade in toward the mass, in that mass's colour
@@ -216,10 +266,10 @@ class Playground:
         points = list(self.trails[index])
         if len(points) < 2:
             return
-        color = MASS_COLORS[index % len(MASS_COLORS)]
+        color = mass_color(index)
         for i in range(1, len(points)):
             frac = i / (len(points) - 1)
-            alpha = 0.75 * frac ** 1.5
+            alpha = 0.9 * frac ** 1.5
             pygame.draw.line(screen,
                              _blend(color, BACKGROUND_COLOR, alpha),
                              points[i - 1], points[i],
@@ -470,13 +520,14 @@ class Playground:
              + ("   PAUSED" if paused else ""), HUD_COLOR),
             (f"E {total:,.0f}   KE {kinetic:,.0f}   "
              f"spring {spring:,.0f}   grav {gravity:,.0f}", HUD_COLOR),
-            (f"energy drift {drift:.1e}", HUD_DIM_COLOR),
+            (f"energy drift {drift:.1e}   "
+             f"palette {PALETTES[palette_index][0]}", HUD_DIM_COLOR),
         ]
         for i, (text, color) in enumerate(lines):
             screen.blit(font.render(text, True, color),
                         (18, 16 + i * 20))
         hint = ("1-5 chain · Shift+1-5 trails · T all trails · "
-                "Space pause · P pendulum · R reset · Esc quit")
+                "C palette · Space pause · P pendulum · R reset · Esc quit")
         surface = font.render(hint, True, HUD_DIM_COLOR)
         screen.blit(surface, (18, HEIGHT - 30))
 
@@ -507,6 +558,8 @@ def main():
                     paused = not paused
                 elif event.key == pygame.K_p:
                     show_pendulum = not show_pendulum
+                elif event.key == pygame.K_c:
+                    cycle_palette()
                 elif event.key == pygame.K_t:
                     if not toggle_all_trails():
                         playground.clear_trails()

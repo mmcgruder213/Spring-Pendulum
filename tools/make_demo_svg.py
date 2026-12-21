@@ -5,8 +5,9 @@ physics in pendulum.py, then emits a SMIL-animated SVG (480x360). SMIL
 animation renders in GitHub README images, and unlike a GIF the SVG is
 plain UTF-8 text, so it can be committed through text-only tooling.
 
-Springs are coloured by stretch (red compressed, blue extended, same
-sigmoid as Pendulum.get_spring_color), masses are circles, and the last
+Springs are coloured by stretch (hot pink-red compressed, violet at
+natural length, electric cyan extended, same three-stop sigmoid as
+Pendulum.get_spring_color), masses are circles, and the last
 mass leaves a fading trail.
 
 Run from the repo root:  python tools/make_demo_svg.py
@@ -35,11 +36,12 @@ INITIAL = [(200.0, 0.8), (120.0, 0.3), (90.0, -0.2)]  # (length, angle)
 WIDTH, HEIGHT = 480, 360
 MARGIN = 24
 BACKGROUND = "#0a0514"          # pendulum.BACKGROUND_COLOR
-MASS_COLORS = ["#ffd166", "#06d6a0", "#ef476f"]
+MASS_COLORS = ["#ffd60a", "#00f5a0", "#ff2e88"]  # Neon palette, first 3
 MASS_RADIUS = 9
 TRAIL_POINTS = 36               # frames of trail behind the last mass
-COMPRESSED = (255, 0, 0)        # spring colour at/below natural length
-EXTENDED = (90, 140, 255)       # spring colour when stretched
+COMPRESSED = (255, 45, 85)      # spring colour when compressed
+NEUTRAL = (139, 61, 255)        # spring colour at natural length
+EXTENDED = (0, 207, 255)        # spring colour when stretched
 
 
 def simulate():
@@ -74,11 +76,12 @@ def simulate():
 
 
 def spring_color(length):
-    """Red when compressed, blue when extended (pendulum.py's sigmoid)."""
+    """Three-stop stretch colour (pendulum.py's sigmoid)."""
     weight = 1.0 / (1.0 + math.exp(-pendulum.GRAD_SCALE
                                     * (length - pendulum.SPRING_NAT_LEN)))
-    r, g, b = (round(a + (c - a) * weight)
-               for a, c in zip(COMPRESSED, EXTENDED))
+    start, end, t = ((COMPRESSED, NEUTRAL, weight * 2) if weight < 0.5
+                     else (NEUTRAL, EXTENDED, weight * 2 - 1))
+    r, g, b = (round(a + (c - a) * t) for a, c in zip(start, end))
     return f"rgb({r},{g},{b})"
 
 
