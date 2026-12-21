@@ -1,14 +1,16 @@
-# Spring Pendulum — the pendulum that kept exploding
+# Spring Pendulum
 
-**▶ [Try it live in your browser](https://muse.ai/s/spring-pendulum-xju7hxixdxfx0xznl/R3ppx2nYFoHspu35PN9oTqGZ5GHL3UBwqN0ZfDn4fxw)** — no install. Drag a mass and fling it, press `P` to hide the pendulum and watch five neon trails weave on their own, `C` cycles six colour palettes.
+**▶ [Try it live in your browser](https://muse.ai/s/spring-pendulum-xju7hxixdxfx0xznl/R3ppx2nYFoHspu35PN9oTqGZ5GHL3UBwqN0ZfDn4fxw)** — no install.
 
 ![Demo: a chain of coupled spring pendulums leaving neon trails](assets/demo.svg)
 
-An interactive simulation of a chain of coupled spring pendulums (1–5 masses, each pivot hanging from the previous mass), in Python/Pygame with a faithful web port. It looks like generative art; underneath is a numerical-methods story.
+An interactive chain of coupled spring pendulums that draws itself. Fling a mass and watch five neon trails weave, cross, and brighten where they overlap — then press `P` to hide the pendulum entirely and let the trails become pure generative art. Six vibrant colour palettes (`C` to cycle), per-mass trail toggles, and a clean trails-only view make it as much a toy to play with as a simulation to inspect. Python/Pygame, with a faithful web port.
 
-**The bug was the coordinates.** The original polar formulation (link lengths + angles from the Lagrangian) has a singularity: as a link collapses toward zero length, angular velocity diverges like h/ℓ², and rare chaotic starts blew up entirely — no amount of adaptive stepping, feedforward preview, or feedback control fixed it; each only reshuffled which starts failed. Rewriting the state in Cartesian coordinates makes accelerations bounded, so a collapsing link is just a spring passing its pivot. Result: **0 blow-ups in 1,320 random 5-mass, 60-second starts** (empirical, not a proof), with relative energy drift capped at **1×10⁻¹⁰** by a deadband energy projection — and less code than before.
+- **Play with it:** drag and fling masses, change the chain length (1–5), pause to adjust, hide the system or the debug overlay for an uncluttered canvas.
+- **Make it yours:** Neon, Spectrum, Sunset, Aurora, Ultraviolet, and Candy palettes; springs shift colour with stretch; each mass leaves its own fading trail.
+- **Underneath:** a careful numerical core (Cartesian RK4 with deadband energy projection) keeps the chaos honest — 0 blow-ups in 1,320 random 5-mass, 60-second starts (empirical, not a proof), energy drift capped at 1×10⁻¹⁰. The story of how it got there is in [Physics](#physics) below.
 
-Keywords: physics simulation · numerical methods · RK4 · chaos · computational physics · spring pendulum · energy conservation · pygame
+Keywords: generative art · interactive simulation · chaos · spring pendulum · physics simulation · numerical methods · RK4 · pygame
 
 The demo above is a SMIL-animated SVG generated from the simulation itself; regenerate it with `python tools/make_demo_svg.py`.
 
