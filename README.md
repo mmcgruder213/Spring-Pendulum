@@ -1,16 +1,16 @@
-# Spring Pendulum Simulation
+# Spring Pendulum — the pendulum that kept exploding
 
-An interactive simulation of a spring pendulum — a mass on an elastic spring
-that can both stretch and swing — written in Python with Pygame.
-The playground supports a chain of coupled pendulums, where each pendulum's
-pivot hangs from the previous mass.
+**▶ [Try it live in your browser](https://muse.ai/s/spring-pendulum-xju7hxixdxfx0xznl/R3ppx2nYFoHspu35PN9oTqGZ5GHL3UBwqN0ZfDn4fxw)** — no install. Drag a mass and fling it, press `P` to hide the pendulum and watch five neon trails weave on their own, `C` cycles six colour palettes.
 
-![Demo: a chain of three coupled spring pendulums](assets/demo.svg)
+![Demo: a chain of coupled spring pendulums leaving neon trails](assets/demo.svg)
 
-The demo above is a SMIL-animated SVG generated from the simulation
-itself; regenerate it with `python tools/make_demo_svg.py`.
+An interactive simulation of a chain of coupled spring pendulums (1–5 masses, each pivot hanging from the previous mass), in Python/Pygame with a faithful web port. It looks like generative art; underneath is a numerical-methods story.
 
-**▶ [Try it live in your browser](https://muse.ai/s/spring-pendulum-xju7hxixdxfx0xznl/R3ppx2nYFoHspu35PN9oTqGZ5GHL3UBwqN0ZfDn4fxw)** — a faithful web port of this app: same Cartesian RK4 physics with deadband energy projection, 1–5 masses, drag-to-fling, live energy/drift readout. No install needed.
+**The bug was the coordinates.** The original polar formulation (link lengths + angles from the Lagrangian) has a singularity: as a link collapses toward zero length, angular velocity diverges like h/ℓ², and rare chaotic starts blew up entirely — no amount of adaptive stepping, feedforward preview, or feedback control fixed it; each only reshuffled which starts failed. Rewriting the state in Cartesian coordinates makes accelerations bounded, so a collapsing link is just a spring passing its pivot. Result: **0 blow-ups in 1,320 random 5-mass, 60-second starts** (empirical, not a proof), with relative energy drift capped at **1×10⁻¹⁰** by a deadband energy projection — and less code than before.
+
+Keywords: physics simulation · numerical methods · RK4 · chaos · computational physics · spring pendulum · energy conservation · pygame
+
+The demo above is a SMIL-animated SVG generated from the simulation itself; regenerate it with `python tools/make_demo_svg.py`.
 
 ## Physics
 
