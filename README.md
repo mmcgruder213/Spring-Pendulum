@@ -30,11 +30,20 @@ The demo above is a synchronized-animated GIF generated from the simulation itse
   stage, plus a deadband energy projection: after each step, if
   relative total-energy drift exceeds 1×10⁻¹⁰, all velocities are
   rescaled by √( (E₀ − V) / T ) to restore the initial energy
-  exactly (skipped if the rescale would exceed 1%, or when air
-  resistance is on). Projection is load-bearing for drift —
+  exactly, with the rescale clamped to 1% per step (partial
+  correction; skipped only when air resistance is on, or when
+  kinetic energy is ~0 and rescaling cannot fix energy).
+  Projection is load-bearing for drift —
   without it, drift exceeds 1×10⁻³ on a minority of random starts
   through many small bounded errors at near-zero links — but
-  corrections stay tiny (max |α−1| ~4×10⁻⁴ observed vs the 1% cap).
+  generic corrections stay tiny (max |α−1| ~10⁻³ observed vs the
+  1% cap). Exactly collinear starts are the exception: a link
+  crossing exactly zero length flips the spring-force direction
+  inside one step and can need |α−1| ~0.024, so partial
+  correction trims drift over a few steps instead of one —
+  measured max drift 6.5×10⁻⁴ over 60–300 s for the worst
+  collinear case found, bounded and self-correcting, versus the
+  1×10⁻¹⁰ cap generic starts keep.
 - Why Cartesian: the previous formulation integrated link lengths
   and angles from the Lagrangian in mass-matrix form. Its
   equations contain θ̈ ~ −2ℓ̇θ̇/ℓ, so as a link collapses toward
@@ -123,7 +132,9 @@ harness: 0/80 blow-ups at 8× the app timestep, 0/40 over 300 s,
 proof — the bounded-acceleration argument shows errors cannot
 explode in one step the way polar errors do, and the margins are
 wide, but a pathological start could still accumulate drift faster
-than projection's 1% cap allows it to trim; none was observed.
+than projection's 1% cap allows it to trim in one step; the one
+family found is exactly collinear starts (above), where partial
+correction keeps drift bounded at ~6.5×10⁻⁴ instead of 1×10⁻¹⁰.
 Note projection caps energy drift; trajectory (phase) accuracy is
 RK4's own — tip RMS vs a tight-tolerance reference was ~3×10⁻⁸ px
 over 2 s on a collapse-prone start in the benchmark harness.

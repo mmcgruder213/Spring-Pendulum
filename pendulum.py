@@ -46,7 +46,11 @@ TIME_SCALE = 0.02
 # Deadband energy projection: after each RK4 step, if relative
 # total-energy drift exceeds this deadband, rescale all velocities
 # by alpha = sqrt((E0 - V) / T) to restore the reference energy
-# exactly -- but only when |alpha - 1| <= the cap below. Projection
+# exactly, clamping alpha to the cap below when the full
+# correction would exceed it (partial correction: exactly
+# collinear starts can need |alpha - 1| ~ 0.024 in one step when
+# a link crosses zero length, and trimming 1% per step still
+# pulls drift back instead of leaving it). Projection
 # is load-bearing for drift (without it, drift exceeds 1e-3 on a
 # minority of random starts through many small bounded errors at
 # near-zero links), but in Cartesian coordinates corrections stay
@@ -451,13 +455,17 @@ class Playground:
         ENERGY_PROJECTION_DEADBAND, rescale every velocity by
         alpha = sqrt((E0 - V) / T), restoring total energy
         exactly without moving any position. Skipped when air
-        resistance is on (energy should decay), when kinetic
-        energy is ~0 or target kinetic energy is not positive,
-        and when the correction exceeds
-        ENERGY_PROJECTION_MAX_ALPHA_DEV -- that big a correction
-        means the step was not resolved, and papering over it
-        would distort motion more than the drift does. In
-        Cartesian coordinates corrections stay far below the cap.
+        resistance is on (energy should decay), and when kinetic
+        energy is ~0 or target kinetic energy is not positive
+        (velocity rescaling cannot fix energy then). When the
+        full correction exceeds ENERGY_PROJECTION_MAX_ALPHA_DEV
+        -- exactly collinear starts, where a link crossing zero
+        length flips the spring force direction inside one step
+        -- alpha is clamped to the cap in the correct direction
+        instead of skipping: a partial correction each step
+        still removes drift geometrically, while the cap bounds
+        how much any single step distorts the motion. Generic
+        starts stay far below the cap (max |alpha - 1| ~ 1e-3).
         """
         if AIR_RES or self._reference_energy is None:
             return
@@ -472,8 +480,9 @@ class Playground:
         if kinetic <= 1e-12 or target_kinetic <= 0:
             return
         alpha = math.sqrt(target_kinetic / kinetic)
-        if abs(alpha - 1.0) > ENERGY_PROJECTION_MAX_ALPHA_DEV:
-            return
+        # Clamp rather than skip: partial correction at the cap.
+        alpha = min(max(alpha, 1.0 - ENERGY_PROJECTION_MAX_ALPHA_DEV),
+                    1.0 + ENERGY_PROJECTION_MAX_ALPHA_DEV)
         for i in range(self.count):
             self._state[4 * i + 2] *= alpha
             self._state[4 * i + 3] *= alpha

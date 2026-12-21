@@ -56,9 +56,13 @@ spring force along a link is bounded: |a| ≤ g + 2k(|d| + L₀). A collapsing
 link is a bounded force rotating quickly — there is no singularity to resolve,
 so a fixed-step RK4 sails through configurations that killed the polar
 version. The deadband energy projection (correct only when relative drift
-exceeds 1×10⁻¹⁰, and never by more than 1%) then pins long-run drift at the
+exceeds 1×10⁻¹⁰, and never by more than 1% per step — partial correction
+at the cap rather than skipping) then pins long-run drift at the
 cap without ever tipping the trajectory onto a different branch; the largest
-correction seen in the sweeps was |α − 1| ≈ 4×10⁻⁴.
+correction seen in the generic sweeps was |α − 1| ≈ 10⁻³. Exactly
+collinear starts can need |α − 1| ≈ 0.024 in one step (a link crossing
+zero length flips the spring-force direction); partial correction bounds
+their drift at ~6.5×10⁻⁴ over 60–300 s instead of the 1×10⁻¹⁰ generic cap.
 
 ## Robustness margins
 

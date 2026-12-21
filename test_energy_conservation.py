@@ -239,6 +239,47 @@ def test_random_n5_starts_survive():
     return worst
 
 
+def test_collinear_starts_partial_correction():
+    """Exactly collinear starts: projection partial-corrects.
+
+    A perfectly vertical chain drives a link through exactly
+    zero length, flipping the spring-force direction inside one
+    step; the full correction can need |alpha - 1| ~ 0.024,
+    above the 1% cap. Projection now clamps alpha to the cap
+    (partial correction) instead of skipping, so drift stays
+    bounded and small: measured max relative drift 6.5e-4
+    (N=2, 60 s; was 1.1e-3 when corrections were skipped, and
+    3.0e-3 over 300 s vs 6.5e-4 now) and 2.7e-6 (N=1, 60 s;
+    was 9.9e-4). Generic starts never reach the cap and keep
+    the 1e-10 deadband cap (see random-start test).
+    """
+    assert pendulum.AIR_RES == 0, "test assumes no air resistance"
+    results = {}
+    for name, configs in (
+            ("N=2 down", [(375.0, 0.0), (375.0, 0.0)]),
+            ("N=1 up", [(225.0, math.pi)])):
+        pendulum.DT = 1 / 3000
+        playground = pendulum.Playground(len(configs))
+        for p, (length, angle) in zip(playground.pendulums, configs):
+            p.config = [length, angle]
+            p.velocity = [0.0, 0.0]
+        initial = total_energy(playground)
+        max_relative_drift = 0.0
+        for _ in range(60 * 3000):  # 60 simulated seconds
+            playground.update()
+            assert all(math.isfinite(v) for v in playground._state), \
+                f"{name}: state diverged"
+            max_relative_drift = max(
+                max_relative_drift,
+                abs(playground.total_energy[0] - initial)
+                / abs(initial))
+        assert max_relative_drift < 1e-3, (
+            f"{name} collinear: relative drift "
+            f"{max_relative_drift:.3e}")
+        results[name] = max_relative_drift
+    return results
+
+
 def test_pendulum_visibility_toggle_and_pause_override():
     """P toggle hides the system; pause always shows it."""
     original = pendulum.show_pendulum
@@ -332,6 +373,10 @@ if __name__ == "__main__":
     worst_random = test_random_n5_starts_survive()
     print(f"random N=5 starts (8 seeds x 20 s): worst relative "
           f"drift {worst_random:.3e}, all finite")
+    collinear = test_collinear_starts_partial_correction()
+    for name, drift in collinear.items():
+        print(f"collinear {name}: max relative drift {drift:.3e} "
+              f"over 60 s (partial correction at the cap)")
     test_pendulum_visibility_toggle_and_pause_override()
     print("pendulum visibility: P toggle + pause override OK")
     test_per_mass_trail_toggles()
