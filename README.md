@@ -77,7 +77,7 @@ and `Esc` quits.
 Key parameters (gravity, spring constant, natural length, pendulum
 count, time scale) are constants at the top of `pendulum.py`.
 
-`benchmarks.ipynb` is an interactive benchmark notebook — sliders for integrator, chain length, timestep and seed, live trails/drift plots, a reproducible blow-up sweep, and charts of the recorded results below (needs `matplotlib` + `ipywidgets`; degrades gracefully without widgets). `physics.ipynb` contains earlier supporting notebook work.
+[`benchmarks.md`](benchmarks.md) collects the performance benchmarks behind the integrator — recorded blow-up sweeps, cost and drift charts, robustness margins, and how to reproduce them. `physics.ipynb` contains earlier supporting notebook work.
 
 ## Validation
 
