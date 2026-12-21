@@ -1,7 +1,7 @@
 # Spring Pendulum Simulation
 
 An interactive simulation of a spring pendulum — a mass on an elastic spring
-that can both stretch and swing — written in Python with Pygame and NumPy.
+that can both stretch and swing — written in Python with Pygame.
 The playground supports a chain of coupled pendulums, where each pendulum's
 pivot hangs from the previous mass.
 
@@ -12,38 +12,39 @@ itself; regenerate it with `python tools/make_demo_svg.py`.
 
 ## Physics
 
-- State per pendulum is length and angle, with their velocities.
-- Equations of motion are derived from the Lagrangian for a chain of unit
-  masses in series and solved in mass-matrix form, `M(q) q_ddot = rhs`,
-  each step — so the coupling between links (including Coriolis and
-  centripetal terms) is exact, and optional quadratic air resistance is
-  applied per link.
-- The system is integrated with fourth-order Runge–Kutta, advancing the
-  whole chain together through each stage. Steps split adaptively
-  (halving, recursively) whenever one step would advance the fastest
-  motion — spring oscillation, link rotation, or radial motion,
-  including a forecast for a link collapsing toward zero length — by
-  more than 0.05 radians. Ordinary motion takes a single step at the
-  app's frame timestep; only brief fast whips subdivide. A
-  feedforward collapse preview tightens that limit ahead of a whip:
-  each substep forecasts every link's closest approach (linear
-  shrink over 0.02 s, or the straight-line impact parameter
-  |ℓ²θ̇| / |v_rel| for an approaching link) and scales the limit
-  down toward 0.01 radians when a collapse to ℓ ≲ 10 is forecast,
-  with splitting allowed 14 levels deep. Feedback on energy error
-  was tried instead and made blow-ups worse — by the time drift is
-  measurable the whip is already unresolved — so the preview acts
-  before the burst. On top of
-  that, a deadband energy projection trims drift: after each substep,
-  if relative total-energy drift exceeds 1×10⁻¹⁰, all generalized
-  velocities are rescaled by √( (E₀ − V) / T ) to restore the initial
-  energy exactly (skipped if the rescale would exceed 1%, or when air
-  resistance is on). Projecting on every step was tried first and
-  blew up on a random-start collapse case the plain integrator
-  survives — constant tiny perturbations during a chaotic whip can
-  pick a worse branch — so the correction only fires once drift is
-  measurable. That cap is also what let the splitting limit relax
-  from 0.01 to 0.05 radians.
+- State per mass is Cartesian: position (x, y) and velocity
+  (vx, vy), y down, anchor at the origin, unit masses. Link i is
+  the vector from mass i−1 to mass i; each spring exerts
+  −k(|d|−L₀)·d/|d| on the mass below it (and the opposite above),
+  plus gravity. Air resistance, when enabled, is per-mass
+  quadratic drag. Link lengths/angles for rendering are derived
+  from the Cartesian state each frame.
+- Integration is plain fixed-step fourth-order Runge–Kutta at the
+  app timestep, advancing the whole chain together through each
+  stage, plus a deadband energy projection: after each step, if
+  relative total-energy drift exceeds 1×10⁻¹⁰, all velocities are
+  rescaled by √( (E₀ − V) / T ) to restore the initial energy
+  exactly (skipped if the rescale would exceed 1%, or when air
+  resistance is on). Projection is load-bearing for drift —
+  without it, drift exceeds 1×10⁻³ on a minority of random starts
+  through many small bounded errors at near-zero links — but
+  corrections stay tiny (max |α−1| ~4×10⁻⁴ observed vs the 1% cap).
+- Why Cartesian: the previous formulation integrated link lengths
+  and angles from the Lagrangian in mass-matrix form. Its
+  equations contain θ̈ ~ −2ℓ̇θ̇/ℓ, so as a link collapses toward
+  zero length with nonzero angular momentum, θ̇ grows like h/ℓ²
+  and the state derivative itself diverges — a coordinate
+  singularity. Adaptive step-splitting, a feedforward collapse
+  preview, PI step-size control, signed-length flips, and feedback
+  forces were all tried in polar coordinates; each merely
+  reshuffled which chaotic random starts blew up (best: 5 of 160).
+  In Cartesian coordinates accelerations are bounded
+  (|a| ≤ g + 2k(|d|+L₀)): a collapsing link is just a spring
+  compressed toward zero length, force magnitude approaching k·L₀
+  with direction rotating quickly as the mass passes its pivot.
+  There is no whip to resolve, so no splitting, preview, or
+  clipping is needed — and each derivative evaluation is cheaper
+  (no mass matrix or linear solve).
 - Springs are drawn as coils whose colour encodes stretch (red when
   compressed, blue when extended), masses use a fixed palette, and the
   last mass leaves a fading trail — the same look as the SVG demo above.
@@ -52,7 +53,7 @@ itself; regenerate it with `python tools/make_demo_svg.py`.
 
 ## Running
 
-    pip install pygame numpy
+    pip install pygame
     python pendulum.py
 
 The simulation opens fullscreen with a chain of three pendulums.
@@ -68,59 +69,47 @@ count, time scale) are constants at the top of `pendulum.py`.
 With air resistance off the system is conservative, so total mechanical
 energy (kinetic + spring + gravitational) should stay constant up to
 integration error. `test_energy_conservation.py` checks this over 20
-simulated seconds for a single pendulum and for chains of 2, 3, and 5:
+simulated seconds for a single pendulum and for chains of 2, 3, and 5,
+over 120 simulated seconds at the app timestep for N = 1, 3, 5, on
+two starts that blew up under earlier polar schemes, and on a subset
+of random N = 5 starts:
 
     python test_energy_conservation.py
 
-Measured maximum relative energy drift (dt = 0.002) caps at about
-**1×10⁻¹⁰** — the projection deadband — for a single pendulum and
-for chains alike, confirming both the Lagrangian equations and the
-RK4 integrator are behaving correctly. (An earlier hand-derived
-chain coupling drifted ~23% over the same run; deriving the
-equations from the Lagrangian fixed it, and the test now guards
-against regressions. The test also includes the random-start
-collapse case that every-step projection blew up on; the deadband
-version survives it with drift capped at the deadband.)
+Measured maximum relative energy drift caps at about **1×10⁻¹⁰** —
+the projection deadband — in every check: 20 s at dt = 0.002
+(N = 1, 2, 3, 5 all ≈1.0×10⁻¹⁰), and 120 s at the app timestep
+(dt = 1/3000; the app runs 25 steps per frame with
+`DT = frame_ms × 0.02 / 1000`, so DT ≈ 3.3×10⁻⁴ at 60 fps and the
+simulation runs at half real-time) measuring **1.4×10⁻¹¹** (N = 1),
+**8.4×10⁻¹¹** (N = 3), **9.6×10⁻¹¹** (N = 5). (An earlier
+hand-derived chain coupling drifted ~23% over 20 s; deriving the
+equations from the Lagrangian fixed that, and the test guards
+against regressions.)
 
-The app itself was also checked over **120 simulated seconds** using
-its real timestepping — 25 RK4 steps per frame, with the step size set
-from the previous frame's duration (`DT = frame_ms × 0.02 / 1000`, so
-DT ≈ 3.3×10⁻⁴ at 60 fps; the simulation runs at half real-time).
-With fixed frame-sized steps, a five-pendulum chain drifted
-**2.2×10⁻⁶** relative — past a 1×10⁻⁶ budget — because a link
-collapsing toward zero length whips around faster than one frame step
-resolves (one random-start run reached length 0.23 with angular
-velocity 27,000 rad/s). The adaptive step-splitting described above
-was added for exactly this; with splitting alone (0.01 radian limit),
-maximum relative drift over the same 120 s was **1.6×10⁻¹¹**
-(N = 1), **1.4×10⁻¹⁰** (N = 3), **4.8×10⁻¹⁰** (N = 5), and
-**1.1×10⁻⁸** for a random-start three-pendulum chain. With deadband
-projection added and the splitting limit relaxed to 0.05 radians,
-the same 120 s check measures **1.6×10⁻¹¹** (N = 1, drift never
-reaches the deadband) and **1.0×10⁻¹⁰** for N = 3 and N = 5 — drift
-capped at the deadband by construction, in exchange for fewer
-substeps when the motion gets violent. In collapse-heavy benchmark
-runs (identical math, derivative evaluations counted), the relaxed
-limit with projection used roughly **25–35% fewer derivative
-evaluations** than splitting alone at 0.01 radians, while holding
-drift at ~1×10⁻¹⁰ on random starts where splitting alone
-occasionally drifted to ~1×10⁻⁸. Rare random N = 5 starts still
-blew up entirely at the 0.05 limit, though — 12 of 160 starts over
-60 simulated seconds in a benchmark harness with identical math.
-Adding the feedforward collapse preview and deeper splitting
-(depth 14, forecast floor 0.005) roughly halved that to **5 of
-160**, at ~18–20% more derivative evaluations on collapse-heavy
-runs and ~0 extra cost on the 120 s checks above (drift still
-capped at 1.0×10⁻¹⁰ for N = 3 and N = 5). That beat a fixed
-0.01 radian limit on both blow-up count (6 of 160) and cost
-(~40% more evaluations). It does not eliminate blow-ups: chaotic
-branch sensitivity means individual starts can still fail, and the
-test suite includes one previously blowing-up start that now
-survives with drift capped at the deadband. Note projection caps energy drift;
-it does not improve trajectory (phase) accuracy, which the adaptive
-splitting is still responsible for — projection cannot rescue a step
-that fails to resolve a whip, which is why both mechanisms stay.
+The collapse problem that motivated Cartesian coordinates: in the
+polar formulation, a link collapsing toward zero length whips
+around faster than a frame step resolves (one random start reached
+length 0.23 with angular velocity 27,000 rad/s), and rare random
+N = 5 starts blew up entirely — 12 of 160 starts over 60 simulated
+seconds with adaptive splitting at a 0.05 radian phase limit, 6 of
+160 at a fixed 0.01 limit, 5 of 160 with feedforward collapse
+preview plus deeper splitting (benchmark harness, identical math).
+Cartesian RK4 with deadband projection blew up on **0 of 320**
+random N = 5 starts over 60 s (the same 160 seeds plus 160 fresh
+ones), at 720k fixed derivative evaluations per run vs ~836k
+average for the polar feedforward scheme, with drift capped at
+1.0×10⁻¹⁰ and minimum link length seen 0.0007. Margins in the same
+harness: 0/80 blow-ups at 8× the app timestep, 0/40 over 300 s,
+0/40 each for N = 1–4 over 120 s. "0/320" is empirical, not a
+proof — the bounded-acceleration argument shows errors cannot
+explode in one step the way polar errors do, and the margins are
+wide, but a pathological start could still accumulate drift faster
+than projection's 1% cap allows it to trim; none was observed.
+Note projection caps energy drift; trajectory (phase) accuracy is
+RK4's own — tip RMS vs a tight-tolerance reference was ~3×10⁻⁸ px
+over 2 s on a collapse-prone start in the benchmark harness.
 
 ## Tools
 
-Python · Pygame · NumPy · Runge–Kutta integration
+Python · Pygame · Runge–Kutta integration

@@ -10,7 +10,7 @@ sigmoid as Pendulum.get_spring_color), masses are circles, and the last
 mass leaves a fading trail.
 
 Run from the repo root:  python tools/make_demo_svg.py
-Requires only numpy (pendulum.py imports pygame optionally).
+Requires only the standard library (pendulum.py imports pygame optionally).
 """
 
 import math
