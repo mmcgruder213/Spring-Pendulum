@@ -10,6 +10,8 @@ pivot hangs from the previous mass.
 The demo above is a SMIL-animated SVG generated from the simulation
 itself; regenerate it with `python tools/make_demo_svg.py`.
 
+**▶ [Try it live in your browser](https://muse.ai/s/spring-pendulum-xju7hxixdxfx0xznl/R3ppx2nYFoHspu35PN9oTqGZ5GHL3UBwqN0ZfDn4fxw)** — a faithful web port of this app: same Cartesian RK4 physics with deadband energy projection, 1–5 masses, drag-to-fling, live energy/drift readout. No install needed.
+
 ## Physics
 
 - State per mass is Cartesian: position (x, y) and velocity
